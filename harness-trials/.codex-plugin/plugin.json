@@ -1,0 +1,16 @@
+{
+  "name": "harness-trials",
+  "version": "1.0.0",
+  "description": "Measure the effect of advisory Claude Code hooks with local session trials. Inspect diagnostics and verdicts in Claude Code or Codex.",
+  "skills": [
+    "./review"
+  ],
+  "keywords": [
+    "hooks",
+    "experiments",
+    "local-first"
+  ],
+  "hooks": {
+    "hooks": {}
+  }
+}

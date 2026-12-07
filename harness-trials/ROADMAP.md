@@ -1,0 +1,29 @@
+# Roadmap
+
+## Measure existing pieces
+
+Begin with local diagnostics, an opt-in trial for an existing advisory hook, a fixed assignment per session, and a human-visible verdict. Apply the same trial to a newly generated piece once the user accepts it. Keep protective pieces enabled throughout and audit blocks and reviewed false positives. A user's stated goal is a display target. Their keep-or-remove choice takes precedence for style.
+
+Measure silently each active day. Decide as soon as the evidence supports a difference and record no effect after four weeks without a clear result. Roughly one in five sessions holds the piece out. Deliver one line for a proposal or verdict and let people inspect saved conclusions later. Keep session-start notes out of model context. Keep all conversations local. A user can inspect the numbers-only card and choose whether and where to share it.
+
+## Generate new pieces
+
+The next pilot begins with the maintainer's environment. Discover a recurring pain in the background and accept candidates with a mechanical judge. Freeze the judge and safety pieces before dispatch. Cap spend per week and run the worker in an isolated copy. Preserve partial work on timeout and include it in the next attempt's brief. Replay the result on local historical conversations. A successful replay earns a one-line yes/no proposal in chat. Consent enables the trial. Live sessions decide whether to retain the piece. The user enters no build command and supplies no confidence score. Keep scoring, transcripts and replay inputs local. Exclude output rewriting or translation stages.
+
+## Catalog candidates
+
+The catalog provides starting choices. Port candidates independently after checking for personal paths, private infrastructure and organization-specific assumptions.
+
+- Safety: dangerous-command protection, secret-leak protection and optional protected-branch writes.
+- Concurrent work: a worktree per session, main checkout protection and cleanup after merge.
+- Verification: checking test outcomes before completion and checking unsupported capability claims.
+- Context: compaction checkpoints, per-prompt retrieval and instruction-change notices.
+- Friction: permission audits and a preference for taking reversible defaults. The defaults piece depends on both command and secret protection and must be evaluated against user reversals.
+- Communication: an experimental answer-shape preference with a user override.
+- Skills: commit review, code review, investigation and session handoff.
+
+Exclude company workflows, private messaging and tracker rules, account routing, cross-session coordination services, device control, host-specific operations and the model-context session-start digest.
+
+## Pilot decisions
+
+The working package name is `harness-trials`. The manifest uses the requested 1.0.0 version; publication is a separate release decision. Keep the final name, catalog selection and colleague roster open. Start colleagues with measurement and the catalog. Enable generation for them after the maintainer's pilot demonstrates the full loop. Default to explicit consent for every piece. An optional reversible auto-enable mode and an unattended scheduling default remain decisions for the pilot. Register both clients from the start and implement automatic capture in Claude Code first.
