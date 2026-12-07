@@ -45,6 +45,19 @@
         "./plan-review-eng",
         "./ship"
       ]
+    },
+    {
+      "name": "harness-trials",
+      "description": "Measure the effect of advisory Claude Code hooks with local session trials. Inspect diagnostics and verdicts in Claude Code or Codex.",
+      "skills": [
+        "./review"
+      ],
+      "keywords": [
+        "hooks",
+        "experiments",
+        "local-first"
+      ],
+      "source": "./harness-trials"
     }
   ]
 }

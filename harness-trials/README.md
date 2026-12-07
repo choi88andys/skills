@@ -1,0 +1,42 @@
+# Harness Trials
+
+Find out whether an optional Claude Code hook helps on your machine. Each trial compares sessions that receive the hook with a random group that skips it. The plugin also counts requests for another explanation, simple hand-backs, and observed permission notifications.
+
+## Start a pilot
+
+Requires Python 3.9+ and a Unix-like host. From the marketplace checkout, launch:
+
+```sh
+claude --plugin-dir "$PWD/harness-trials"
+```
+
+Measurement starts with the session. The first time the plugin recognizes a time, clarity, or hand-back hint, it can offer a trial. Reply to the proposal in chat. For other hooks or to view the latest results, ask Claude to review your hook trials, or use `/harness-trials:review`. Codex provides the review skill for the same local results. Automatic capture runs in Claude Code.
+
+Use the review skill to enroll an existing synchronous Bash command hook that only supplies optional advice. The settings edit requires consent and targets one exact command at one event. A safety hook stays on in every session. To count its blocks, point the safety observer at its local JSONL log and rule name. It counts records with `verdict: "block"` and counts known wrong blocks among those explicitly labeled with a boolean `wrong_block`. Unreviewed blocks stay visible in the difference between total and reviewed.
+
+## What a verdict means
+
+A session stays in one group for the duration of a trial. Its first measured close counts once if the assistant responded after assignment, including when the user needed no follow-up. The outcome is whether an eligible, completed session had at least one selected event after enrollment. The supported events are a re-ask, a hand-back, or a turn with a direct Bash clock query. The diagnostic report also gives turn-level counts. A re-ask and a hand-back use different denominators. The detectors recognize English and Korean patterns and can miss other phrasing.
+
+The background job reads a closed session's transcript locally. It compares the two groups at most once per elapsed trial day. The two-sided Hoeffding bound splits the error budget across the possible looks; its constants and deadline live in `scripts/runner.py` and `scripts/trials.py`. A clear difference can end a trial early. At four weeks the next evaluation records “no effect” if the difference is still unclear. Small samples and missing session-end events reduce the chance of detecting an effect. The result includes measured sessions per group and the total assigned.
+
+A favorable verdict leaves the hook enabled. An unfavorable or inconclusive verdict retires it by skipping the enrolled command. The settings retain the original command for recovery. An explicit keep or remove choice overrides the measurement. Use `restore` before removing the plugin to undo a settings edit. A missing runner or unavailable registry falls back to the original command.
+
+## Local interface
+
+Run from this plugin's directory:
+
+```sh
+python3 -B scripts/app.py diagnose --since 2026-01-01 --until 2026-01-08
+python3 -B scripts/app.py inventory --settings ~/.claude/settings.json
+python3 -B scripts/app.py status
+python3 -B scripts/app.py card
+```
+
+Dates without offsets use local time. The end is exclusive. Pass a pair of explicit offsets to `--exclude START END` for a known noisy interval. `--projects` selects a transcript directory. `--permission-ledger` accepts historical notification JSONL with an ISO `ts`; a legacy “Session paused” notification is excluded. Without that ledger, the plugin counts its own permission events from installation onward and returns null for a window that predates observation.
+
+On days when Claude runs, the first background job collects completed trial sessions, checks elapsed trial days and saves yesterday's aggregate. A later session displays a one-line notice for new conclusions. For unattended evaluation, schedule `python3 -B /absolute/path/to/scripts/app.py daily` in a user scheduler after opting in. When Claude and the scheduler are both idle, the next run evaluates the elapsed deadline.
+
+State lives under `$XDG_DATA_HOME/harness-trials` (default `~/.local/share/harness-trials`), or `$HARNESS_TRIALS_HOME` for an isolated pilot. The registry stores local commands, settings locations, session assignments, temporary pointers to closed transcripts and aggregate outcomes. Transcript text stays in Claude's own files. The report card previews counts under fixed metric labels. Sharing is manual.
+
+See [the roadmap](ROADMAP.md) for catalog candidates and the automatic piece-generation pilot.
