@@ -15,14 +15,16 @@ from metrics import METRICS, diagnose, instant
 from trials import (
     ADVISORY_EVENTS,
     PROTECTED_NAME,
-    arms,
+    adopt,
     collect_outcomes,
     daily,
     data_dir,
     database,
     enroll,
+    export_shared,
     inventory,
     notice,
+    pooled_arms,
     record_end,
     restore,
     safety_counts,
@@ -60,6 +62,7 @@ def background(db):
         collect_outcomes(db)
         daily(db, time.time())
         db.commit()
+        export_shared(db)
         today = date.today()
         day = today - timedelta(days=1)
         if not (CLAUDE / "projects").is_dir():
@@ -132,7 +135,7 @@ def current(db):
     trials = []
     for row in db.execute("SELECT * FROM trials ORDER BY started"):
         trials.append({key: row[key] for key in ("piece", "metric", "state", "choice", "goal")})
-        samples = arms(db, row["piece"])
+        samples = pooled_arms(db, row["piece"], row["command"])
         trials[-1]["arms"] = {key: dict(zip(("sessions", "with_event"), samples.get(arm, (0, 0))))
                               for arm, key in [(0, "off"), (1, "on")]}
         trials[-1]["assigned"], = db.execute("SELECT COUNT(*) FROM samples WHERE piece=?", (row["piece"],)).fetchone()
@@ -184,6 +187,8 @@ def execute(args, db):
     if args.action == "hook":
         event = json.load(sys.stdin)
         if args.event == "start":
+            # A wrapper that reached this machine through a shared settings file starts here.
+            adopt(db, CLAUDE / "settings.json")
             return notice(db) or proposal(db, event.get("session_id"))
         if args.event == "reply":
             return proposal_reply(db, event)
@@ -211,9 +216,9 @@ def execute(args, db):
     elif args.action == "decline":
         db.execute("UPDATE proposals SET settings=NULL WHERE piece=?", (args.piece,))
     elif args.action == "restore":
-        restore(db, args.piece)
+        return restore(db, args.piece)
     elif args.action == "enroll":
-        enroll(db, args)
+        return enroll(db, args)
     elif args.action == "observe-safety":
         db.execute("BEGIN IMMEDIATE")
         if db.execute("SELECT 1 FROM trials WHERE (piece=? OR command=?) AND state!='restored'", (args.piece, args.command)).fetchone():
