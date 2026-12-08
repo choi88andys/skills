@@ -22,6 +22,16 @@ The background job reads a closed session's transcript locally. It compares the 
 
 A favorable verdict leaves the hook enabled. An unfavorable or inconclusive verdict retires it by skipping the enrolled command. The settings retain the original command for recovery. An explicit keep or remove choice overrides the measurement. Use `restore` before removing the plugin to undo a settings edit. A missing runner or unavailable registry falls back to the original command.
 
+## Settings that a repository manages
+
+A settings file that is a symlink, or that git tracks, belongs to a dotfiles repository or a team, so the plugin never edits it in place. `enroll` registers the trial as pending and prints the change instead: the wrapped command and a one-line patch to make through that repository's normal review. Each machine starts the trial at its next session once the change is live there, including machines that never ran `enroll`. `restore` likewise prints the reverse change; the trial ends at once, and its runner runs the original command until the change lands.
+
+The wrapper finds each machine's runner through `$HOME` and the data directory variables, never an absolute path. On a machine without the plugin, or without Python, it runs the original command unchanged.
+
+## Several machines of one user
+
+Set `HARNESS_TRIALS_SHARED` to a folder the user already syncs between their own machines, such as a directory in their dotfiles repository. Each machine writes its arm counts there under its host name, with no command text, path or transcript, and every verdict pools the counts of all of them, which shortens a trial. Syncing the folder is the user's own job; the plugin never commits or uploads it. Without the variable each machine judges alone.
+
 ## Local interface
 
 Run from this plugin's directory:
@@ -37,6 +47,6 @@ Dates without offsets use local time. The end is exclusive. Pass a pair of expli
 
 On days when Claude runs, the first background job collects completed trial sessions, checks elapsed trial days and saves yesterday's aggregate. A later session displays a one-line notice for new conclusions. For unattended evaluation, schedule `python3 -B /absolute/path/to/scripts/app.py daily` in a user scheduler after opting in. When Claude and the scheduler are both idle, the next run evaluates the elapsed deadline.
 
-State lives under `$XDG_DATA_HOME/harness-trials` (default `~/.local/share/harness-trials`), or `$HARNESS_TRIALS_HOME` for an isolated pilot. The registry stores local commands, settings locations, session assignments, temporary pointers to closed transcripts and aggregate outcomes. Transcript text stays in Claude's own files. The report card previews counts under fixed metric labels. Sharing is manual.
+State lives under `$XDG_DATA_HOME/harness-trials` (default `~/.local/share/harness-trials`), or `$HARNESS_TRIALS_HOME` for an isolated pilot. The registry stores local commands, settings locations, session assignments, temporary pointers to closed transcripts and aggregate outcomes. Transcript text stays in Claude's own files. The report card previews counts under fixed metric labels. Sharing with anyone else is manual; only the optional shared folder above receives counts automatically, and only the user's own machines read it.
 
 See [the roadmap](ROADMAP.md) for catalog candidates and the automatic piece-generation pilot.

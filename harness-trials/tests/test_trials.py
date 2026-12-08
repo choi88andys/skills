@@ -162,6 +162,143 @@ class TrialTest(unittest.TestCase):
             trials.restore(db, "sample")
         self.assertEqual(json.loads(self.settings.read_text()), config)
 
+    def test_wrapper_names_no_machine_path(self):
+        wrapped = self.enroll()
+        self.assertNotIn(str(self.state), wrapped)
+        self.assertIn("$HOME", wrapped)
+        self.assertEqual(trials.parse_wrapper(wrapped), ("sample", "reasks", self.command))
+
+    def git_tracked_settings(self):
+        repo = self.base / "dotfiles"
+        repo.mkdir()
+        settings = repo / "settings.json"
+        settings.write_text(json.dumps(self.config, indent=2) + "\n")
+        git = ["git", "-C", str(repo), "-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@t"]
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        for step in (["init", "-q"], ["add", "settings.json"], ["commit", "-q", "-m", "base"]):
+            subprocess.run(git + step, check=True, env=env, capture_output=True)
+        return settings
+
+    def test_managed_settings_get_a_change_not_an_edit(self):
+        settings = self.git_tracked_settings()
+        link = self.base / "link.json"
+        link.symlink_to(settings)
+        for path in (link, settings):
+            before = settings.read_bytes()
+            self.args.settings = path
+            with trials.database() as db:
+                result = trials.enroll(db, self.args)
+                state, = db.execute("SELECT state FROM trials WHERE piece='sample'").fetchone()
+                # Pending: the runner leaves every session alone until the change is live.
+                self.assertFalse(runner.held_out(db, "sample", "s", time.time(), self.command))
+            self.assertEqual(settings.read_bytes(), before)
+            self.assertTrue(result["managed"])
+            self.assertEqual(result["settings"], str(settings.resolve()))
+            self.assertEqual(state, "pending")
+            self.assertIn("+", result["patch"])
+            self.assertEqual(trials.parse_wrapper(result["command"]), ("sample", "reasks", self.command))
+        # The patch swaps one literal and leaves the rest of the file as it was.
+        changed = [line for line in result["patch"].splitlines() if line.startswith(("+ ", "- "))]
+        self.assertEqual(len(changed), 2)
+
+    def test_adopt_starts_pending_and_committed_wrappers(self):
+        settings = self.git_tracked_settings()
+        self.args.settings = settings
+        with trials.database() as db:
+            result = trials.enroll(db, self.args)
+        settings.write_text(settings.read_text().replace(json.dumps(self.command), json.dumps(result["command"])))
+        with trials.database() as db:
+            self.assertEqual(trials.adopt(db, settings), ["sample"])
+            self.assertEqual(db.execute("SELECT state FROM trials").fetchone()[0], "running")
+            self.assertEqual(trials.adopt(db, settings), [])
+        # Another machine: same committed settings, its own empty state, no enrollment there.
+        other = self.base / "other machine"
+        with patch.dict(os.environ, HARNESS_TRIALS_HOME=str(other)):
+            with trials.database() as db:
+                self.assertEqual(trials.adopt(db, settings), ["sample"])
+                row = db.execute("SELECT state, metric, command FROM trials").fetchone()
+                self.assertEqual(tuple(row), ("running", "reasks", self.command))
+            self.assertTrue((other / trials.RUNNER).is_file())
+            data = json.dumps({"session_id": "x"}).encode()
+            # Assign the session in-process first: the runner keeps the first assignment, and a
+            # patch here would not reach the subprocess the hook command starts.
+            with trials.database() as db, patch("runner.secrets.randbelow", return_value=1):
+                self.assertFalse(runner.held_out(db, "sample", "x", time.time(), self.command))
+            proc = subprocess.run(["bash", "-c", result["command"]], input=data, capture_output=True, check=False)
+            self.assertEqual((proc.stdout, proc.returncode), (data, 7))
+        # A safety command is never held out, even when a wrapper around it is committed.
+        guarded = trials.wrapped_command("guard", "bash guard-check.sh", "reasks")
+        settings.write_text(json.dumps({"hooks": {"UserPromptSubmit": [{"hooks": [
+            {"type": "command", "command": guarded}]}]}}))
+        with patch.dict(os.environ, HARNESS_TRIALS_HOME=str(self.base / "third")):
+            with trials.database() as db:
+                self.assertEqual(trials.adopt(db, settings), [])
+
+    def test_pooled_arms_across_one_users_machines(self):
+        self.enroll()
+        shared = self.base / "shared"
+        shared.mkdir()
+        with trials.database() as db:
+            db.executemany("INSERT INTO samples VALUES('sample',?,?,0,?)",
+                           [("a", 1, 0), ("b", 1, 1), ("c", 0, 1)])
+            key = trials.command_key(self.command)
+            other = {"trials": {"sample": {"command": key, "metric": "reasks", "arms": {"0": [4, 3], "1": [6, 1]}}}}
+            (shared / "other-mac.json").write_text(json.dumps(other))
+            stale = {"trials": {"sample": {"command": "different", "arms": {"0": [99, 99]}}}}
+            (shared / "old-command.json").write_text(json.dumps(stale))
+            (shared / "broken.json").write_text("{")
+            self.assertEqual(trials.pooled_arms(db, "sample", self.command), {1: (2, 1), 0: (1, 1)})
+            with patch.dict(os.environ, HARNESS_TRIALS_SHARED=str(shared)):
+                self.assertEqual(trials.pooled_arms(db, "sample", self.command), {1: (8, 2), 0: (5, 4)})
+                trials.export_shared(db)
+                own = shared / (trials.host_name() + ".json")
+                exported = json.loads(own.read_text())
+                self.assertEqual(exported["trials"]["sample"]["arms"], {"0": [1, 1], "1": [2, 1]})
+                self.assertNotIn(self.command, own.read_text())
+                # The own export is never added to itself.
+                self.assertEqual(trials.pooled_arms(db, "sample", self.command), {1: (8, 2), 0: (5, 4)})
+
+    def test_pending_is_quiet_and_project_files_start_and_restores_spread(self):
+        settings = self.git_tracked_settings()
+        self.args.settings = settings
+        with trials.database() as db:
+            result = trials.enroll(db, self.args)
+            self.assertIsNone(trials.notice(db))
+        # The enrolled file is not the user settings file: adopt still watches it.
+        settings.write_text(settings.read_text().replace(json.dumps(self.command), json.dumps(result["command"])))
+        with trials.database() as db:
+            self.assertEqual(trials.adopt(db, self.base / "absent-user-settings.json"), ["sample"])
+        other = self.base / "other machine"
+        with patch.dict(os.environ, HARNESS_TRIALS_HOME=str(other)):
+            with trials.database() as db:
+                self.assertEqual(trials.adopt(db, settings), ["sample"])
+            # The restore lands through the repository: the original command is back.
+            settings.write_text(settings.read_text().replace(json.dumps(result["command"]), json.dumps(self.command)))
+            with trials.database() as db:
+                trials.adopt(db, settings)
+                self.assertEqual(db.execute("SELECT state FROM trials").fetchone()[0], "restored")
+                self.assertIsNone(trials.notice(db))
+
+    def test_more_machines_share_one_error_budget(self):
+        # A 0.15 difference over 400 sessions per arm clears the bound for one machine's 28
+        # looks (radius about 0.13) but not when 50 machines share the error budget (about 0.17).
+        sample = {1: (400, 100), 0: (400, 160)}
+        self.assertEqual(trials.verdict(sample, False, 1), "better")
+        self.assertEqual(trials.verdict(sample, False, 50), "running")
+
+    def test_restore_reads_the_unreleased_absolute_wrapper(self):
+        legacy = trials.legacy_wrapped_command(trials.data_dir() / trials.RUNNER, "sample", self.command)
+        config = json.loads(json.dumps(self.config))
+        config["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"] = legacy
+        self.settings.write_text(json.dumps(config))
+        with trials.database() as db:
+            db.execute("""INSERT INTO trials(piece,command,settings,event,metric,started,state)
+                          VALUES('sample',?,?,'UserPromptSubmit','reasks',0,'running')""",
+                       (self.command, str(self.settings)))
+            db.commit()
+            trials.restore(db, "sample")
+        self.assertEqual(json.loads(self.settings.read_text()), self.config)
+
     def test_safety_observer_distinguishes_unreviewed_blocks(self):
         ledger = self.base / "safety"
         rows = [{"verdict": "block"}, {"verdict": "block", "wrong_block": True},
