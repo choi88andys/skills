@@ -2,6 +2,25 @@
 
 Find out whether an optional Claude Code hook helps on your machine. Each trial compares sessions that receive the hook with a random group that skips it. The plugin also counts requests for another explanation, simple hand-backs, and observed permission notifications.
 
+## Install
+
+Open Claude Code in a project on macOS or Linux with Python 3.9 or later. Run these two commands in the Claude Code prompt:
+
+```text
+/plugin marketplace add choi88andys/skills
+/plugin install harness-trials@skills
+```
+
+Restart Claude Code, then enter `/harness-trials:review` and ask “Which pieces would help in this project?” You can inspect every entry and turn one on or off by name. Installation starts local measurement. Each catalog piece waits for your consent. Git, Bash and Perl are required for the repository and shell protections. To leave the pilot, restore any existing hooks you enrolled, then use `/plugin uninstall harness-trials@skills`.
+
+## What you can try
+
+- Protect work before a risky command or push, keep protected branches and their primary checkout intact, or require a successful test result after changes.
+- Receive a notice when loaded instructions change, save decisions through compaction, try answer-first replies, review a commit or investigate a bug.
+- Check project instructions for stale paths, duplicate rules, formatting and other mechanically detectable problems. Inspect the file and line for each match before deciding what to edit.
+
+Protective checks cover recognized Claude tool calls and Git objects within the local scan budget. An opaque command or oversized transfer may require separate inspection. The audit shows which decisions you have reviewed. Advisory trials compare session outcomes such as requests for clarification. One catalog trial can run at a time in a project. Computed checks can run together.
+
 ## Start a pilot
 
 Requires Python 3.9+ and a Unix-like host. From the marketplace checkout, launch:
@@ -47,7 +66,7 @@ Dates without offsets use local time. The end is exclusive. Pass a pair of expli
 
 On days when Claude runs, the first background job collects completed trial sessions, checks elapsed trial days and saves yesterday's aggregate. A later session displays a one-line notice for new conclusions. For unattended evaluation, schedule `python3 -B /absolute/path/to/scripts/app.py daily` in a user scheduler after opting in. When Claude and the scheduler are both idle, the next run evaluates the elapsed deadline.
 
-State lives under `$XDG_DATA_HOME/harness-trials` (default `~/.local/share/harness-trials`), or `$HARNESS_TRIALS_HOME` for an isolated pilot. The registry stores local commands, settings locations, session assignments, temporary pointers to closed transcripts and aggregate outcomes. Transcript text stays in Claude's own files. The report card previews counts under fixed metric labels. Sharing with anyone else is manual; only the optional shared folder above receives counts automatically, and only the user's own machines read it.
+State lives under `$XDG_DATA_HOME/harness-trials` (default `~/.local/share/harness-trials`), or `$HARNESS_TRIALS_HOME` for an isolated pilot. The registry stores local commands, settings locations, session assignments, temporary pointers to closed transcripts and aggregate outcomes. An enabled compaction checkpoint also keeps a bounded local excerpt from that session. The instruction-change check retains local paths and content digests. The report card previews counts under fixed metric labels. Sharing with anyone else is manual; only the optional shared folder above receives counts automatically, and only the user's own machines read it.
 
 See [the roadmap](ROADMAP.md) for catalog candidates and the automatic piece-generation pilot.
 

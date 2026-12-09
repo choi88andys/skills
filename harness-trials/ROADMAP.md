@@ -10,7 +10,7 @@ Measure silently each active day. Decide as soon as the evidence supports a diff
 
 The next pilot begins with the maintainer's environment. Discover a recurring pain in the background and accept candidates with a mechanical judge. Freeze the judge and safety pieces before dispatch. Cap spend per week and run the worker in an isolated copy. Preserve partial work on timeout and include it in the next attempt's brief. Replay the result on local historical conversations. A successful replay earns a one-line yes/no proposal in chat. Consent enables the trial. Live sessions decide whether to retain the piece. The user enters no build command and supplies no confidence score. Keep scoring, transcripts and replay inputs local. Exclude output rewriting or translation stages.
 
-## Catalog candidates
+## Catalog and later candidates
 
 The catalog provides starting choices. Port candidates independently after checking for personal paths, private infrastructure and organization-specific assumptions.
 
@@ -26,7 +26,9 @@ Exclude company workflows, private messaging and tracker rules, account routing,
 
 ## Pilot decisions
 
-The working package name is `harness-trials`. The manifest uses the requested 1.0.0 version; publication is a separate release decision. Keep the final name, catalog selection and colleague roster open. Start colleagues with measurement and the catalog. Enable generation for them after the maintainer's pilot demonstrates the full loop. Default to explicit consent for every piece. An optional reversible auto-enable mode and an unattended scheduling default remain decisions for the pilot. Register both clients from the start and implement automatic capture in Claude Code first.
+The pilot uses the working name `harness-trials` and release channel 0.1.0. Participants start with local measurement and the bundled catalog. The final name and colleague roster remain open. Participants may send a numbers-only card to the maintainer themselves. Revisit any shared reporting service after the pilot. Enable automatic generation for colleagues only after the maintainer's pilot demonstrates the full loop.
+
+The pilot entries and their checks live in `scripts/catalog.py` and `scripts/basic_rules.py`. Later candidates are worktrees per session, post-merge cleanup, unsupported capability claims, per-prompt retrieval, permission audits, reversible defaults, broader code review and session handoff. Keep additional basic rules for later waves as their signals become measurable.
 
 ## Catalog delivery
 

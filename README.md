@@ -9,7 +9,7 @@ The flagship plugin is [`immutable`](immutable/) — an append-only SDD toolkit 
 | Plugin | Skills | Purpose |
 |---|---|---|
 | [`immutable`](immutable/) | `/immutable:init`, `/immutable:office-hours`, `/immutable:prd`, `/immutable:design`, `/immutable:plan-review-ceo`, `/immutable:plan-review-eng`, `/immutable:adr`, `/immutable:ship`, `/immutable:migrate` | Append-only SDD — bootstrap starters, run the 7-step flow from problem framing through PR creation, and migrate v0.4 repos to the v0.5 profile system. Single plugin install. |
-| [`harness-trials`](harness-trials/) | `/harness-trials:review` | Local diagnostics and consent-based trials for existing Claude Code hooks. |
+| [`harness-trials`](harness-trials/) | `/harness-trials:review` | Project protections, basic rules and consent-based trials for Claude Code hooks. |
 
 ## Quick start with immutable
 

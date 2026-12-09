@@ -1,6 +1,10 @@
 # Changelog
 
-## 1.0.0 (unreleased)
+## 0.1.0 (2026-12-09)
+
+- Offer the pilot catalog by project with explicit consent, a weekly offer cap, local block review and single-session assignments.
+- Include credential, destructive-command, protected-write, primary-checkout and test-outcome protection. Add instruction-change notices, compaction checkpoints, answer-first replies, commit review and root-cause investigation.
+- Check machine-read instructions and staged source with the basic rule catalog. Compare supplied originals and English alternatives locally under a named reference tokenizer.
 
 - Add local Claude Code diagnostics, advisory hook trials, safety observation, daily verdicts and a user-controlled report card.
 - Make local results available through the review skill in both marketplaces.
