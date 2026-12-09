@@ -17,12 +17,15 @@ from metrics import METRICS, diagnose, instant
 from trials import (
     ADVISORY_EVENTS,
     PROTECTED_NAME,
+    RUNNER,
     adopt,
     collect_outcomes,
     daily,
     data_dir,
     database,
+    drop_headless,
     enroll,
+    install_runner,
     export_shared,
     inventory,
     notice,
@@ -62,6 +65,7 @@ def background(db):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return
+        drop_headless(db, CLAUDE / "projects")
         collect_outcomes(db)
         daily(db, time.time())
         db.commit()
@@ -266,6 +270,10 @@ def execute(args, db):
                 child.stdin.close()
             return None
         if args.event == "start":
+            # The runner beside the database is what wrapped hooks execute; keep it the plugin's
+            # current copy, or a fix to it waits for the next enrollment.
+            if (data_dir() / RUNNER).is_file():
+                install_runner()
             # A wrapper that reached this machine through a shared settings file starts here.
             adopt(db, CLAUDE / "settings.json")
             # A restart, resume or compaction invalidates every unanswered offer in this session.

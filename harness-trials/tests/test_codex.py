@@ -246,6 +246,64 @@ class TerminalRulesTest(unittest.TestCase):
                 self.assertTrue(db.execute("SELECT 1 FROM catalog_signals WHERE signal='broken-glyphs'").fetchone())
 
 
+class HeadlessTest(unittest.TestCase):
+    """A headless run (claude -p, the SDK, codex exec) joins no trial group and is not measured."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        env = patch.dict(os.environ, HARNESS_TRIALS_HOME=str(self.root / "state"))
+        env.start()
+        self.addCleanup(env.stop)
+
+    def transcript(self, name, entry, now):
+        path = self.root / "projects" / "p" / (name + ".jsonl")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        rows = [{"type": "user", "timestamp": stamp(now), "entrypoint": entry, "origin": {"kind": "human"},
+                 "message": {"content": "hello"}},
+                {"type": "assistant", "timestamp": stamp(now + 1), "message": {"content": [{"type": "text", "text": "hi"}]}},
+                {"type": "user", "timestamp": stamp(now + 2), "entrypoint": entry, "origin": {"kind": "human"},
+                 "message": {"content": "다시 설명해줘"}}]
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        return path
+
+    def test_runner_does_not_enroll_a_headless_run(self):
+        import runner
+        with trials.database() as db:
+            db.execute("INSERT INTO trials(piece,command,settings,event,metric,started,state) VALUES('p','c','s','UserPromptSubmit','reasks',?, 'running')", (time.time(),))
+            db.commit()
+            with patch.dict(os.environ, CLAUDE_CODE_ENTRYPOINT="sdk-cli"):
+                self.assertFalse(runner.held_out(db, "p", "headless", time.time(), "c"))
+            with patch.dict(os.environ, CLAUDE_CODE_ENTRYPOINT="cli"):
+                runner.held_out(db, "p", "person", time.time(), "c")
+            self.assertEqual([r[0] for r in db.execute("SELECT session FROM samples")], ["person"])
+
+    def test_headless_samples_are_dropped_and_not_counted(self):
+        now = time.time()
+        self.transcript("person", "cli", now)
+        self.transcript("probe", "sdk-cli", now)
+        with trials.database() as db:
+            for session in ("person", "probe"):
+                db.execute("INSERT INTO samples(piece,session,arm,first_seen) VALUES('p',?,1,?)", (session, now))
+            db.commit()
+            trials.drop_headless(db, self.root / "projects")
+            self.assertEqual([r[0] for r in db.execute("SELECT session FROM samples")], ["person"])
+            self.assertEqual(db.execute("SELECT count(*) FROM checked_samples").fetchone()[0], 2)
+        report = metrics.diagnose(self.root / "projects", None, now - 1, now + 60)
+        self.assertEqual(report["by_agent"]["claude"]["readable_replies"], 1)
+
+    def test_a_codex_exec_run_is_not_counted(self):
+        now = time.time()
+        path = self.root / "rollout-exec.jsonl"
+        rows = [{"timestamp": stamp(now), "type": "session_meta", "payload": {"source": "exec", "originator": "codex_exec"}},
+                item("UserMessage", now + 1, content=text("go")), item("AgentMessage", now + 2, content=text("ok")),
+                item("UserMessage", now + 3, content=text("다시 설명해줘"))]
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        self.assertFalse(metrics.codex_counts(path, now - 1, now + 60))
+        self.assertTrue(metrics.headless(path))
+
+
 class LanguageTest(unittest.TestCase):
     def test_any_non_latin_script_is_a_candidate(self):
         for line in ("Проверьте результат перед ответом.", "Ελέγξτε το αποτέλεσμα πριν απαντήσετε.",
