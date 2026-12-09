@@ -17,7 +17,7 @@ Restart Claude Code, then enter `/harness-trials:review` and ask “Which pieces
 
 - Protect work before a risky command or push, keep protected branches and their primary checkout intact, or require a successful test result after changes.
 - Receive a notice when loaded instructions change, save decisions through compaction, try answer-first replies, review a commit or investigate a bug.
-- Check project instructions for stale paths, duplicate rules, formatting and other mechanically detectable problems. Inspect the file and line for each match before deciding what to edit.
+- Check project instructions for stale paths, duplicate rules, formatting and other mechanically detectable problems. Inspect the file and line for each match before deciding what to edit. With `rule-references` on, a path or relative link in the instructions that the current change broke stops the end of the turn; one already broken on the default branch does not.
 
 Protective checks cover recognized Claude tool calls and Git objects within the local scan budget. An opaque command or oversized transfer may require separate inspection. The audit shows which decisions you have reviewed. Advisory trials compare session outcomes such as requests for clarification. One catalog trial can run at a time in a project. Computed checks can run together.
 
@@ -29,7 +29,17 @@ Requires Python 3.9+ and a Unix-like host. From the marketplace checkout, launch
 claude --plugin-dir "$PWD/harness-trials"
 ```
 
-Measurement starts with the session. The first time the plugin recognizes a time, clarity, or hand-back hint, it can offer a trial. Reply to the proposal in chat. For other hooks or to view the latest results, ask Claude to review your hook trials, or use `/harness-trials:review`. Codex provides the review skill for the same local results. Automatic capture runs in Claude Code.
+Measurement starts with the session. The first time the plugin recognizes a time, clarity, or hand-back hint, it can offer a trial. Reply to the proposal in chat. For other hooks or to view the latest results, ask Claude to review your hook trials, or use `/harness-trials:review`.
+
+## Codex
+
+Install the plugin from the same marketplace in Codex to run the pieces you chose for a project there too, and to count Codex sessions in the diagnostic report (`by_agent` splits Claude and Codex). Choices are stored per project on this machine, so a piece enabled in either agent applies to both. The plugin measures and offers only for the agents this machine uses; `scripts/app.py environment` shows what it found. Codex differs in three ways:
+
+- A Codex hook cannot ask you, and an ask there would let the call run, so a protection that would ask blocks instead and tells you how to decide.
+- The test-outcome protection needs a command's exit code, which Codex does not report to hooks, so it runs in Claude Code only.
+- Offers and their yes or no replies stay in Claude Code. Use the review skill in either agent to inspect or change choices.
+
+Codex runs plugin hooks only after you trust them. Untrusted hooks are skipped without a warning, so confirm the trust prompt when Codex shows it.
 
 Use the review skill to enroll an existing synchronous Bash command hook that only supplies optional advice. The settings edit requires consent and targets one exact command at one event. A safety hook stays on in every session. To count its blocks, point the safety observer at its local JSONL log and rule name. It counts records with `verdict: "block"` and counts known wrong blocks among those explicitly labeled with a boolean `wrong_block`. Unreviewed blocks stay visible in the difference between total and reviewed.
 

@@ -1,4 +1,4 @@
-"""Claude hook handlers and the local interface used by the review skill."""
+"""Claude and Codex hook handlers and the local interface used by the review skill."""
 import argparse
 import fcntl
 import json
@@ -12,6 +12,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import catalog
+import environment
 from metrics import METRICS, diagnose, instant
 from trials import (
     ADVISORY_EVENTS,
@@ -44,7 +45,8 @@ def piece_id(value):
 def report(db, projects, ledger, start, end, exclusions=(), *, recent_only=False):
     if start >= end:
         raise ValueError("The end of the window must follow its start")
-    data = diagnose(projects, ledger, start, end, exclusions, recent_only=recent_only)
+    data = diagnose(projects, ledger, start, end, exclusions, recent_only=recent_only,
+                    codex_sessions=environment.agents().get("codex"))
     if data["permission_prompts"] is None:
         since, = db.execute("SELECT value FROM metadata WHERE key='observing_since'").fetchone()
         if start >= since:
@@ -137,6 +139,56 @@ def proposal_reply(db, event):
                 "Use the harness-trials:review skill to verify the advisory command and apply that proposal."}}
 
 
+CODEX_ASK = ("This protection would ask you here, and a Codex hook cannot ask, so the call is held. "
+             "Decide it yourself, then run it outside this session or change the project choice "
+             "with the harness-trials review skill. The protection said: ")
+
+
+def patch_files(event):
+    """The files one Codex apply_patch touches, as Claude-shaped Write events (absolute paths)."""
+    text = (event.get("tool_input") or {}).get("command") or (event.get("tool_input") or {}).get("input") or ""
+    files = re.findall(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$|^\*\*\* Move to: (.+)$", text, re.MULTILINE)
+    cwd = Path(event.get("cwd") or Path.cwd())
+    for added, moved in files:
+        name = (added or moved).strip()
+        yield dict(event, tool_name="Write", tool_input={"file_path": str(cwd / name)})
+
+
+def codex_catalog(db, event):
+    """catalog.dispatch for a Codex hook. Codex sends Claude-shaped payloads, except that a file
+    edit is one apply_patch, judged here per file. What Codex cannot honor is changed: an ask lets
+    the call run in Codex, so it becomes a denial; a systemMessage has no owner channel there and
+    is dropped. test-outcomes needs a command's exit code, which a Codex PostToolUse does not
+    carry, so it never runs for Codex."""
+    events = list(patch_files(event)) if event.get("tool_name") == "apply_patch" else [event]
+    if event.get("tool_name") == "apply_patch" and not events and event.get("session_id"):
+        # A patch whose files cannot be read cannot be judged; with a write protection on, hold it.
+        scope = catalog.project(event.get("cwd") or Path.cwd())
+        if db.execute("SELECT 1 FROM catalog_choices WHERE project=? AND piece='protected-write' AND enabled=1",
+                      (scope,)).fetchone():
+            return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                    "permissionDecisionReason": "The patch names no file this plugin can read, so the branch "
+                    "protection cannot judge it. Send the edit as a patch with file headers."}}
+    hints = []
+    for one in events:
+        result = catalog.dispatch(db, one, skip=("test-outcomes",))
+        if not result:
+            continue
+        out = result.get("hookSpecificOutput") or {}
+        if out.get("permissionDecision") in ("deny", "ask"):
+            reason = out.get("permissionDecisionReason") or ""
+            if out["permissionDecision"] == "ask":
+                reason = CODEX_ASK + reason
+            return {"hookSpecificOutput": {"hookEventName": event.get("hook_event_name"),
+                                           "permissionDecision": "deny", "permissionDecisionReason": reason}}
+        if result.get("decision") == "block":
+            return {"decision": "block", "reason": result.get("reason", "")}
+        if out.get("additionalContext"):
+            hints.append(out["additionalContext"])
+    if hints:
+        return {"hookSpecificOutput": {"hookEventName": event.get("hook_event_name"), "additionalContext": "\n".join(hints)}}
+
+
 def current(db):
     trials = []
     for row in db.execute("SELECT * FROM trials ORDER BY started"):
@@ -156,6 +208,9 @@ def cli():
     sub = p.add_subparsers(dest="action", required=True)
     hook = sub.add_parser("hook")
     hook.add_argument("event", choices=("start", "reply", "background", "end", "permission", "catalog"))
+    hook.add_argument("--agent", choices=("claude", "codex"), default="claude")
+    env = sub.add_parser("environment")
+    env.add_argument("--project", type=Path)
     sub.add_parser("daily")
     sub.add_parser("status")
     sub.add_parser("pending")
@@ -193,6 +248,21 @@ def cli():
 def execute(args, db):
     if args.action == "hook":
         event = json.load(sys.stdin)
+        if getattr(args, "agent", "claude") == "codex":
+            # Codex runs measurement and the project's chosen pieces. Claude settings wrappers,
+            # human-only offers and replies to them stay with Claude.
+            if args.event == "catalog":
+                return codex_catalog(db, event)
+            if args.event == "background":
+                # Claude runs this hook asynchronously; Codex would wait for it at session start,
+                # so it runs detached and the session starts at once.
+                import subprocess
+                child = subprocess.Popen([sys.executable, "-B", __file__, "hook", "background"],
+                                         stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                         stderr=subprocess.DEVNULL, start_new_session=True)
+                child.stdin.write(json.dumps(event).encode())
+                child.stdin.close()
+            return None
         if args.event == "start":
             # A wrapper that reached this machine through a shared settings file starts here.
             adopt(db, CLAUDE / "settings.json")
@@ -222,6 +292,8 @@ def execute(args, db):
             db.execute("INSERT INTO prompts(instant) VALUES(?)", (time.time(),))
     elif args.action == "catalog":
         return catalog.execute(db, args)
+    elif args.action == "environment":
+        return environment.profile(args.project)
     elif args.action == "daily":
         background(db)
     elif args.action == "diagnose":

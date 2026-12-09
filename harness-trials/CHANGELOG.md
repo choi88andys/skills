@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 (2026-12-09)
+
+- Support Codex: the pieces chosen for a project run in Codex through the Codex manifest's hooks, an edit there is judged per file of its patch, a protection that would ask blocks instead (a Codex hook cannot ask), and test-outcome protection stays in Claude Code because Codex hooks carry no exit code.
+- Count Codex sessions in the diagnostic report beside Claude's, split under `by_agent`; a child rollout is not a session of its own.
+- Measure and offer only for the agents this machine uses (`environment`).
+- Replace `quoted-rule-paths` and `live-rule-paths` with `rule-references`: a backtick path or a relative markdown link that points at nothing is counted, and a reference the current change broke stops the end of the turn, at most three times. Saved choices and offers move to the new entry.
+- Offer the terminal formatting rules on Korean, Japanese and Chinese locales or after a complaint about broken characters; they stay available by name everywhere.
+- Reword `commented-code`: delete obsolete code instead of commenting it out, and remove commented-out code on lines you change.
+
 ## 0.1.0 (2026-12-09)
 
 - Offer the pilot catalog by project with explicit consent, a weekly offer cap, local block review and single-session assignments.
