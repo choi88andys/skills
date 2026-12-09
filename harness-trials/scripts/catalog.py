@@ -2,11 +2,14 @@
 import hashlib
 import json
 import os
+import re
+import subprocess
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import basic_rules
+import environment
 import protection
 import workflows
 from runner import DAY, held_out
@@ -69,7 +72,12 @@ CREATE TABLE IF NOT EXISTS catalog_offers (
 CREATE TABLE IF NOT EXISTS catalog_events (
     id INTEGER PRIMARY KEY, project TEXT, piece TEXT, event TEXT, instant REAL, wrong INTEGER);
 CREATE INDEX IF NOT EXISTS catalog_event_scope ON catalog_events(project,piece,event);
-"""
+""" + "".join(f"""
+UPDATE OR IGNORE catalog_choices SET piece='{new}' WHERE piece='{old}';
+DELETE FROM catalog_choices WHERE piece='{old}';
+UPDATE OR IGNORE catalog_offers SET piece='{new}' WHERE piece='{old}';
+DELETE FROM catalog_offers WHERE piece='{old}';
+DELETE FROM catalog_checks WHERE piece='{old}';""" for old, new in basic_rules.RENAMED.items())
 
 
 def project(path):
@@ -168,6 +176,8 @@ def offer(db, scope, session):
     for entry in ENTRIES.values():
         if entry.id in known or entry.detector not in matches:
             continue
+        if entry.id in basic_rules.TERMINAL and not (environment.cjk_locale() or "broken-glyphs" in matches):
+            continue
         if entry.trial and db.execute("""SELECT 1 FROM catalog_choices c JOIN trials t ON c.trial=t.piece
             WHERE c.project=? AND c.enabled=1 AND t.state='running' AND t.choice IS NULL""", (scope,)).fetchone():
             continue
@@ -201,6 +211,10 @@ def assigned(db, scope, entry, session):
     return bool(session) and not held_out(db, row["trial"], session, time.time(), row["trial"])
 
 
+BROKEN_GLYPHS = re.compile(r"(글자가?\s*깨|문자가?\s*깨|깨져\s*(보|나|있)|mojibake|garbled|broken (characters|glyphs)"
+                           r"|文字化け|乱码)", re.IGNORECASE)
+
+
 def operational_signals(db, scope, event):
     name = event.get("hook_event_name")
     prompt = event.get("prompt") or ""
@@ -210,13 +224,46 @@ def operational_signals(db, scope, event):
     elif name == "UserPromptSubmit":
         if workflows.BUG.search(prompt):
             matches.append("debugging")
+        if BROKEN_GLYPHS.search(prompt):
+            matches.append("broken-glyphs")
         if workflows.COMMIT.search(prompt):
             matches.append("commit")
     for signal in matches:
         db.execute("INSERT OR IGNORE INTO catalog_signals VALUES(?,?)", (scope, signal))
 
 
-def dispatch(db, event):
+def merge_base(scope):
+    """The commit the project's default branch shares with HEAD, or None outside such a repo."""
+    for ref in ("origin/HEAD", "origin/main", "origin/master", "origin/develop"):
+        run = subprocess.run(["git", "-C", scope, "merge-base", "HEAD", ref], capture_output=True, text=True, timeout=10)
+        if run.returncode == 0 and run.stdout.strip():
+            return run.stdout.strip()
+    return None
+
+
+def references_at_stop(db, scope, sid, name):
+    """rule-references at the end of a turn that changed the project: a reference the change
+    broke (missing now, not already missing at the merge base) stops the turn, at most three
+    times in one turn. Matches the turn-end link checks of documentation builds."""
+    if name == "UserPromptSubmit":
+        workflows.put(db, scope, sid, "references-baseline", workflows.fingerprint(scope))
+        workflows.put(db, scope, sid, "references-bounces", 0)
+        return None
+    base = workflows.get(db, scope, sid, "references-baseline")
+    if not base or workflows.fingerprint(scope) == base:
+        return None
+    broken = basic_rules.broken_references(scope, merge_base(scope))
+    count = workflows.get(db, scope, sid, "references-bounces") or 0
+    if not broken or count >= 3:
+        return None
+    workflows.put(db, scope, sid, "references-bounces", count + 1)
+    shown = "; ".join(f"{f} -> {ref}" for f, ref in broken[:10])
+    return ("A reference in the project instructions now points at nothing: " + shown +
+            ". Fix the reference or restore its file before finishing.")
+
+
+def dispatch(db, event, skip=()):
+    """The enabled pieces' answer to one hook event. `skip` names pieces an agent cannot run."""
     name = event.get("hook_event_name")
     sid = event.get("session_id")
     if not sid:
@@ -233,7 +280,7 @@ def dispatch(db, event):
     tool = event.get("tool_name")
     hints = []
     for piece in sorted(enabled):
-        if piece not in ENTRIES:
+        if piece not in ENTRIES or piece in skip:
             continue
         entry = ENTRIES[piece]
         if name == "PreToolUse":
@@ -256,6 +303,12 @@ def dispatch(db, event):
             elif value:
                 record(db, scope, piece, "block")
                 return {"decision": "block", "reason": value}
+            continue
+        if piece == "rule-references" and name in ("UserPromptSubmit", "Stop"):
+            reason = references_at_stop(db, scope, sid, name)
+            if reason:
+                record(db, scope, piece, "block")
+                return {"decision": "block", "reason": reason}
             continue
         if piece == "instruction-change" and name in ("PostToolUse", "UserPromptSubmit"):
             if assigned(db, scope, entry, sid):
