@@ -1,6 +1,7 @@
 """Project-scoped consent, delivery and audit for bundled pieces."""
 import hashlib
 import json
+import os
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -163,7 +164,6 @@ def offer(db, scope, session):
         return
     known = {r[0] for r in db.execute("""SELECT piece FROM catalog_choices WHERE project=?
                   UNION SELECT piece FROM catalog_offers WHERE project=?""", (scope, scope))}
-    db.execute("UPDATE catalog_offers SET session=NULL WHERE session=?", (session,))
     matches = signals(db, scope)
     for entry in ENTRIES.values():
         if entry.id in known or entry.detector not in matches:
@@ -291,10 +291,11 @@ def dispatch(db, event):
 
 def command(parser):
     cat = parser.add_parser("catalog")
-    cat.add_argument("operation", choices=("list", "enable", "disable", "audit", "review-block", "keep", "check", "compare"))
+    cat.add_argument("operation", choices=("list", "enable", "disable", "audit", "review-block", "keep", "check", "compare", "run", "checkpoint"))
     cat.add_argument("piece", nargs="?", choices=ENTRIES)
     cat.add_argument("--project", default=".")
     cat.add_argument("--consent", action="store_true")
+    cat.add_argument("--file", type=Path)
     cat.add_argument("--before", type=Path)
     cat.add_argument("--after", type=Path)
     cat.add_argument("--language")
@@ -311,6 +312,28 @@ def execute(db, args):
         if args.piece and args.piece not in basic_rules.RULES:
             raise ValueError("Select a computed basic rule to check")
         return checks(db, scope, [args.piece] if args.piece else None)
+    if args.operation in ("run", "checkpoint"):
+        piece = "compaction-checkpoint" if args.operation == "checkpoint" else args.piece
+        if piece not in ("investigation", "commit-review", "compaction-checkpoint"):
+            raise ValueError("Choose an enabled catalog workflow")
+        sid = os.environ.get("CLAUDE_CODE_SESSION_ID")
+        if not sid:
+            raise ValueError("Run this workflow from the current Claude Code session")
+        if not assigned(db, scope, ENTRIES[piece], sid):
+            return {"delivered": False}
+        if args.operation == "checkpoint":
+            if not args.file or args.file.stat().st_size > 24000:
+                raise ValueError("Supply a short checkpoint file with the goal, decisions, evidence and next action")
+            note = args.file.read_text(encoding="utf-8").strip()
+            if not 0 < len(note) <= workflows.MAX_CONTEXT:
+                raise ValueError("Keep the checkpoint between 1 and 6000 characters")
+            workflows.put(db, scope, sid, "prepared", note)
+            record(db, scope, piece, "prepared")
+            return {"saved": True}
+        if piece == "compaction-checkpoint":
+            raise ValueError("Use the checkpoint operation and supply --file")
+        record(db, scope, piece, "shown")
+        return {"instructions": workflows.commit_review(scope) if piece == "commit-review" else workflows.INVESTIGATION}
     if args.operation == "compare":
         return basic_rules.compare(args.before, args.after, args.language)
     if args.operation == "audit":

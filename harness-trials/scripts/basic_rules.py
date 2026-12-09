@@ -1,4 +1,5 @@
 """Opt-in mechanical checks of project instructions and staged source."""
+from itertools import islice
 import re
 import unicodedata
 from pathlib import Path
@@ -38,7 +39,7 @@ def paths(root):
         base = root / folder
         if base.is_symlink():
             continue
-        options.extend(sorted(base.glob("**/*.md" if folder.endswith("rules") else "**/SKILL.md")))
+        options.extend(islice(base.glob("**/*.md" if folder.endswith("rules") else "**/SKILL.md"), FILE_LIMIT))
     instruction_paths = set(options)
     if (root / ".git").exists():
         staged = git(root, "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR").split(b"\0")

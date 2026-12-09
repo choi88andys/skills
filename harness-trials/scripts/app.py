@@ -196,7 +196,13 @@ def execute(args, db):
         if args.event == "start":
             # A wrapper that reached this machine through a shared settings file starts here.
             adopt(db, CLAUDE / "settings.json")
-            return (notice(db) or proposal(db, event.get("session_id")) or
+            # A restart, resume or compaction invalidates every unanswered offer in this session.
+            # Clear both sources even when a verdict or the weekly limit prevents a new offer.
+            session = event.get("session_id")
+            db.execute("UPDATE catalog_offers SET session=NULL WHERE session=?", (session,))
+            db.execute("UPDATE proposals SET offered_to=NULL WHERE offered_to=?", (session,))
+            db.commit()
+            return (notice(db) or proposal(db, session) or
                     catalog.offer(db, catalog.project(event.get("cwd") or Path.cwd()), event.get("session_id")))
         if args.event == "reply":
             return proposal_reply(db, event) or catalog.answer(

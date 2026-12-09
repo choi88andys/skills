@@ -232,7 +232,7 @@ def adopt(db, path):
     user who did not enroll it. Safety commands and anything that does not parse are left alone."""
     files = {Path(path).expanduser().resolve()}
     files.update(Path(r["settings"]) for r in db.execute(
-        "SELECT settings FROM trials WHERE state NOT IN ('restored')").fetchall())
+        "SELECT settings FROM trials WHERE event!='catalog' AND state!='restored'").fetchall())
     started = []
     for file in sorted(files):
         try:

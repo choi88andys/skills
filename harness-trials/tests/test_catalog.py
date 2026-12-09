@@ -38,3 +38,16 @@ class CatalogTest(unittest.TestCase):
             catalog.configure(db, self.scope, "answer-first", False)
             self.assertIsNone(catalog.dispatch(db, self.event))
             self.assertEqual(db.execute("SELECT count(*) FROM samples").fetchone()[0], 2)
+
+    def test_new_start_expires_old_consent_even_at_weekly_limit(self):
+        import argparse
+        import io
+        import time
+        with trials.database() as db, patch.object(app, "CLAUDE", self.root):
+            for piece in ("answer-first", "investigation"):
+                db.execute("INSERT INTO catalog_offers VALUES(?,?,?,?)", (self.scope, piece, time.time(), "one"))
+            db.commit()
+            with patch("sys.stdin", io.StringIO(json.dumps(self.event))):
+                self.assertIsNone(app.execute(argparse.Namespace(action="hook", event="start"), db))
+            db.commit()
+            self.assertIsNone(catalog.answer(db, self.scope, "one", "yes"))
