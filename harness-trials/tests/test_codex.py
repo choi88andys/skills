@@ -81,6 +81,28 @@ class CodexMetricsTest(unittest.TestCase):
                 metrics.diagnose(Path(tmp) / "no-claude", None, now, now + 1)
 
 
+class CodexOnlyMachineTest(unittest.TestCase):
+    def test_a_codex_only_machine_gets_its_daily_snapshot(self):
+        now = time.time()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            day = root / "codex/sessions/2026/12/08"
+            day.mkdir(parents=True)
+            rows = [{"timestamp": stamp(now - 86400), "type": "session_meta", "payload": {"source": "cli"}},
+                    item("UserMessage", now - 86400 + 1, content=text("start")),
+                    item("AgentMessage", now - 86400 + 2, content=text("done")),
+                    item("UserMessage", now - 86400 + 3, content=text("다시 설명해줘"))]
+            (day / "rollout-a.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+            env = {"HARNESS_TRIALS_HOME": str(root / "state"), "CLAUDE_CONFIG_DIR": str(root / "claude"),
+                   "CODEX_HOME": str(root / "codex")}
+            with patch.dict(os.environ, env), patch.object(app, "CLAUDE", root / "claude"):
+                with trials.database() as db:
+                    app.background(db)
+                    report = json.loads(db.execute("SELECT report FROM snapshots").fetchone()[0])
+            self.assertEqual(list(report["by_agent"]), ["codex"])
+            self.assertEqual(report["reasks"], 1)
+
+
 class CodexHookTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

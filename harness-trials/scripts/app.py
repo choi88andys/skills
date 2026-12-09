@@ -68,7 +68,9 @@ def background(db):
         export_shared(db)
         today = date.today()
         day = today - timedelta(days=1)
-        if not (CLAUDE / "projects").is_dir():
+        # A machine with either agent's sessions gets its daily snapshot; a Codex-only machine has no
+        # Claude transcript folder at all.
+        if not environment.agents():
             return
         if not db.execute("SELECT 1 FROM snapshots WHERE day=?", (str(day),)).fetchone():
             data = report(db, CLAUDE / "projects", CLAUDE / "permission-prompts.jsonl",
