@@ -149,8 +149,27 @@ SQL_CLIENT = re.compile(r"\b(?:psql|mysql|mariadb|sqlite3?|sqlcmd|duckdb|pgcli|s
 OUTBOUND = re.compile(r"\b(?:curl|wget|scp|rsync)\s")
 
 
+def recoverable_branches(raw, cwd):
+    call = git_call(raw, cwd, "branch")
+    if not call:
+        return False
+    directory, args = call
+    if not args or args[0] != "-D" or len(args) < 2:
+        return False
+    for name in args[1:]:
+        if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._/-]*", name):
+            return False
+        result = subprocess.run(["bash", str(SCRIPTS / "branch-recreatable.sh"), "-C", str(directory),
+                                 name, "--remotes"], capture_output=True, timeout=5)
+        if result.returncode or not result.stdout.startswith(b"PROVEN"):
+            return False
+    return True
+
+
 def danger(raw, surface, cwd):
     if DESTRUCTIVE.search(surface):
+        if re.search(r"\bgit\s+branch\s+", surface) and recoverable_branches(raw, cwd):
+            return
         return "This command can discard data or run a download. Preview it and use a recoverable operation."
     if SQL_CLIENT.search(surface):
         statements = re.split(r";", raw.lower())

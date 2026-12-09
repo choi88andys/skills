@@ -104,6 +104,10 @@ def checkpoint(db, scope, sid, event):
     state = {"latest_user_messages": messages, "edited_files": list(files)[-MAX_FILES:],
              "recent_commands": commands, "latest_test": get(db, scope, sid, "test-result")}
     saved = "Pre-compaction record. Read earlier decisions and results in " + path + "\n" + json.dumps(state, ensure_ascii=False)
+    prepared = get(db, scope, sid, "prepared")
+    if prepared:
+        saved = "Prepared checkpoint from this session:\n" + prepared + "\n" + saved
+        put(db, scope, sid, "prepared", None)
     put(db, scope, sid, "checkpoint", saved[:MAX_CONTEXT])
     return "Preserve the user's decisions, test outcomes, open items and next action in the summary."
 

@@ -128,3 +128,10 @@ class PieceTest(unittest.TestCase):
         self.path.write_text("value = 1\n" * 60)
         self.git("add", "feature.py")
         self.assertIn("Review the staged diff", str(self.event("UserPromptSubmit", prompt="commit the fix")))
+
+    def test_force_delete_needs_a_recoverable_branch(self):
+        self.enable("dangerous-command")
+        self.git("branch", "draft")
+        self.assertIn("deny", str(self.bash("git branch -D draft")))
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.assertIsNone(self.bash("git branch -D draft"))
