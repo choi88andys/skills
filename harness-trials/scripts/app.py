@@ -74,6 +74,11 @@ def background(db):
             db.execute("INSERT OR IGNORE INTO snapshots VALUES(?,?)", (str(day), json.dumps(data)))
 
 
+def workflows_day(db, scope):
+    row = db.execute("SELECT value FROM metadata WHERE key=?", ("catalog-day:" + scope,)).fetchone()
+    return row[0] if row else None
+
+
 def proposal(db, session):
     # Only suggest a named hint with a mechanical outcome. Unrecognized commands
     # stay available for explicit inspection through inventory.
@@ -200,6 +205,11 @@ def execute(args, db):
             return catalog.dispatch(db, event)
         if args.event == "background":
             background(db)
+            scope = catalog.project(event.get("cwd") or Path.cwd())
+            today = date.today().toordinal()
+            if workflows_day(db, scope) != today:
+                catalog.checks(db, scope)
+                db.execute("INSERT OR REPLACE INTO metadata VALUES(?,?)", ("catalog-day:" + scope, today))
         elif args.event == "end":
             record_end(db, event)
         elif args.event == "permission":
