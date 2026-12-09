@@ -318,7 +318,9 @@ class TrialTest(unittest.TestCase):
         self.assertEqual(manifest["version"], codex["version"])
         for skill in manifest["skills"]:
             self.assertTrue((ROOT / skill / "SKILL.md").is_file())
-        self.assertEqual(codex["hooks"], {"hooks": {}})
+        # Codex runs the same handlers in their Codex mode (tests/test_codex.py, CodexManifestTest).
+        self.assertTrue(all("--agent codex" in h["command"] for groups in codex["hooks"]["hooks"].values()
+                            for g in groups for h in g["hooks"]))
         groups = json.loads((ROOT / "hooks/hooks.json").read_text())["hooks"]["PreToolUse"]
         self.assertTrue(all(h["command"].endswith("hook catalog") for g in groups for h in g["hooks"]))
 

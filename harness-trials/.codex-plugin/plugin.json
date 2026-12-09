@@ -1,7 +1,7 @@
 {
   "name": "harness-trials",
-  "version": "0.1.0",
-  "description": "Choose project protections and workflow rules, and measure optional Claude Code hooks with local trials. Review results in Claude Code or Codex.",
+  "version": "0.2.0",
+  "description": "Choose project protections and workflow rules for Claude Code and Codex, and measure optional Claude Code hooks with local trials. Review results in either agent.",
   "skills": [
     "./review"
   ],
@@ -11,6 +11,58 @@
     "local-first"
   ],
   "hooks": {
-    "hooks": {}
+    "hooks": {
+      "SessionStart": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "if [ -f \"${PLUGIN_ROOT}/scripts/app.py\" ]; then exec python3 -B \"${PLUGIN_ROOT}/scripts/app.py\" hook background --agent codex; fi; cat >/dev/null; exit 0"
+            }
+          ]
+        }
+      ],
+      "UserPromptSubmit": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "if [ -f \"${PLUGIN_ROOT}/scripts/app.py\" ]; then exec python3 -B \"${PLUGIN_ROOT}/scripts/app.py\" hook catalog --agent codex; fi; cat >/dev/null; exit 0"
+            }
+          ]
+        }
+      ],
+      "PreToolUse": [
+        {
+          "matcher": "^(Bash|apply_patch)$",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "if [ -f \"${PLUGIN_ROOT}/scripts/app.py\" ]; then exec python3 -B \"${PLUGIN_ROOT}/scripts/app.py\" hook catalog --agent codex; fi; cat >/dev/null; exit 0"
+            }
+          ]
+        }
+      ],
+      "PostToolUse": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "if [ -f \"${PLUGIN_ROOT}/scripts/app.py\" ]; then exec python3 -B \"${PLUGIN_ROOT}/scripts/app.py\" hook catalog --agent codex; fi; cat >/dev/null; exit 0"
+            }
+          ]
+        }
+      ],
+      "Stop": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "command": "if [ -f \"${PLUGIN_ROOT}/scripts/app.py\" ]; then exec python3 -B \"${PLUGIN_ROOT}/scripts/app.py\" hook catalog --agent codex; fi; cat >/dev/null; exit 0"
+            }
+          ]
+        }
+      ]
+    }
   }
 }

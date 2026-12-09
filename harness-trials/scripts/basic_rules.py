@@ -1,6 +1,8 @@
 """Opt-in mechanical checks of project instructions and staged source."""
 from itertools import islice
+import os
 import re
+import subprocess
 import unicodedata
 from pathlib import Path
 
@@ -9,15 +11,22 @@ from protection import git
 RULES = {
     "machine-english": "Consider an English version of machine-read instructions. Compare both versions before adopting it.",
     "owned-todos": "Give each TODO an owner and resolution condition, or an issue reference.",
-    "commented-code": "Remove commented-out executable statements from source files.",
-    "quoted-rule-paths": "Put literal project paths in backticks so a rule checker can read them.",
-    "live-rule-paths": "Update instruction links when their target files move.",
+    "commented-code": "Delete obsolete code instead of commenting it out. Remove commented-out code on lines you change.",
+    "rule-references": ("Quote each project path in instructions (`path`) or link it ([name](path)). When a file "
+                        "moves or goes, fix the instructions that name it in the same change; a reference the "
+                        "change broke stops the end of the turn."),
     "reference-signatures": "Point rules to a public contract in source instead of copying the function signature.",
     "single-instruction-source": "Keep each repeated instruction in one place and refer to it from other files.",
     "qualified-issue-links": "Join a cross-repository issue number to its full owner/repository name.",
     "ascii-list-markers": "Use ASCII list markers in terminal-facing instructions.",
     "plain-terminal-diagrams": "Use indentation or plain ASCII connectors in terminal-facing instructions.",
 }
+# 0.1.0 shipped two entries the reference check replaced; a saved choice or offer moves to it.
+RENAMED = {"quoted-rule-paths": "rule-references", "live-rule-paths": "rule-references"}
+# Terminals in Korean, Japanese and Chinese locales draw enclosed numbers and box drawing at an
+# ambiguous width, so these are offered there or after a complaint about broken characters only.
+TERMINAL = ("ascii-list-markers", "plain-terminal-diagrams")
+LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 SOURCE = {".py", ".sh", ".js", ".ts", ".jsx", ".tsx", ".swift", ".dart", ".go", ".rs", ".java", ".kt", ".rb"}
 MAX_FILE_BYTES = 512 * 1024
 FILE_LIMIT = 200
@@ -58,6 +67,52 @@ def paths(root):
             continue
         seen.add(path)
         yield path, path in instruction_paths
+
+
+def references(root, path, text):
+    """(written, repo path) of each file reference in one instruction file's text: a backtick path
+    and a relative markdown link, resolved as markdown does (from the file's folder, or from the
+    project root for a leading /). URLs, anchors and paths that leave the project are skipped."""
+    root, folder = Path(root), Path(path).parent
+    for line in text.splitlines():
+        for ref in re.findall(r"\x60([^\x60]+)\x60", line):
+            if PATH.fullmatch(ref) and ".." not in Path(ref).parts:
+                yield ref, ref
+        for link in LINK.findall(line):
+            if "://" in link or link.startswith(("#", "mailto:")):
+                continue
+            target = link.strip("<>").split("#", 1)[0]
+            if not target:
+                continue
+            full = (root / target.lstrip("/")) if target.startswith("/") else (folder / target)
+            try:
+                rel = Path(os.path.normpath(full)).relative_to(root)
+            except ValueError:
+                continue
+            yield link, str(rel)
+
+
+def broken_references(root, base=None):
+    """References that point at nothing now and did not already at `base` (a commit): the ones this
+    change broke. Without a base, every broken reference."""
+    root = Path(root)
+    broken = set()
+    for path, instructions in paths(root):
+        if not instructions:
+            continue
+        relative = str(path.relative_to(root))
+        for written, target in references(root, path, path.read_text(errors="replace")):
+            if (root / target).exists():
+                continue
+            if base:
+                old = git(root, "show", f"{base}:{relative}", check=False).decode("utf-8", "replace")
+                old_path = root / relative
+                if any(w == written for w, _ in references(root, old_path, old)) and subprocess.run(
+                        ["git", "-C", str(root), "cat-file", "-e", f"{base}:{target}"],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10).returncode != 0:
+                    continue
+            broken.add((relative, written))
+    return sorted(broken)
 
 
 def language(line):
@@ -114,13 +169,10 @@ def inspect(scope, selected=None):
                 flag("plain-terminal-diagrams")
             if CROSS_REF.search(line):
                 flag("qualified-issue-links")
-            quoted = re.findall(r"\x60([^\x60]+)\x60", line)
-            for ref in quoted:
-                if PATH.fullmatch(ref) and ".." not in Path(ref).parts and not (root / ref).exists():
-                    flag("live-rule-paths")
+            for _, target in references(root, path, line):
+                if not (root / target).exists():
+                    flag("rule-references")
             plain = re.sub(r"\x60[^\x60]*\x60|https?://\S+|\[[^]]*\]\([^)]*\)", "", line)
-            if PATH.search(plain):
-                flag("quoted-rule-paths")
             sentence = " ".join(plain.lstrip("-* ").casefold().split())
             if len(sentence) >= 45 and line.lstrip().startswith(("- ", "* ")):
                 if sentence in seen:

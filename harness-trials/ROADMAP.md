@@ -28,7 +28,9 @@ Exclude company workflows, private messaging and tracker rules, account routing,
 
 The pilot uses the working name `harness-trials` and release channel 0.1.0. Participants start with local measurement and the bundled catalog. The final name and colleague roster remain open. Participants may send a numbers-only card to the maintainer themselves. Revisit any shared reporting service after the pilot. Enable automatic generation for colleagues only after the maintainer's pilot demonstrates the full loop.
 
-The pilot entries and their checks live in `scripts/catalog.py` and `scripts/basic_rules.py`. Later candidates are worktrees per session, post-merge cleanup, unsupported capability claims, per-prompt retrieval, permission audits, reversible defaults, broader code review and session handoff. Keep additional basic rules for later waves as their signals become measurable.
+The pilot entries and their checks live in `scripts/catalog.py` and `scripts/basic_rules.py`. Later candidates are worktrees per session, post-merge cleanup, unsupported capability claims, per-prompt retrieval, permission audits, reversible defaults, broader code review and session handoff. Keep additional basic rules for later waves as their signals become measurable. Further basic rules wait for the maintainer's selection: the pilot's candidate list is reviewed rule by rule before any of them ships.
+
+Since 0.2.0 both Claude Code and Codex run the chosen pieces and count sessions. Trials of the user's own hooks remain Claude Code only, because they wrap entries of Claude's settings file.
 
 ## Catalog delivery
 

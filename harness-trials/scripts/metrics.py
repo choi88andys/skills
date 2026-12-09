@@ -1,4 +1,4 @@
-"""Streaming, content-free counters for local Claude Code session transcripts."""
+"""Streaming, content-free counters for local Claude Code transcripts and Codex rollouts."""
 import json
 import re
 from collections import Counter
@@ -126,20 +126,106 @@ def counts(path, start, end, exclusions=(), *, trial=False):
     return result
 
 
-def diagnose(projects, ledger, start, end, exclusions=(), *, recent_only=False):
-    if not projects.is_dir():
-        raise ValueError("Claude transcript directory is unavailable")
-    totals = Counter()
-    for path in projects.rglob("*.jsonl"):
-        if "subagents" in path.relative_to(projects).parts:
-            continue
+def _codex_text(content):
+    if isinstance(content, list):
+        return "\n".join(c.get("text", "") for c in content if isinstance(c, dict) and isinstance(c.get("text"), str))
+    return content if isinstance(content, str) else ""
+
+
+def _codex_command(item):
+    cmd = item.get("command")
+    if isinstance(cmd, list) and all(isinstance(x, str) for x in cmd):
+        return cmd[2] if len(cmd) == 3 and cmd[1] in ("-lc", "-c") else " ".join(cmd)
+    return cmd if isinstance(cmd, str) else ""
+
+
+def codex_counts(path, start, end, exclusions=()):
+    """The counts() of one Codex rollout. A turn opens at each completed UserMessage; the owner's
+    next message is read against the last AgentMessage before it, and a completed
+    CommandExecution of `date` is a clock read. A child rollout (its own session_meta names a
+    subagent) has no owner messages of its own and is skipped."""
+    result = Counter()
+    answer, turn, first_meta = None, None, True
+
+    def in_window(row):
         try:
-            if recent_only and path.stat().st_mtime < start:
-                continue
-            totals.update(counts(path, start, end, exclusions))
-        except FileNotFoundError:
+            ts = instant(row.get("timestamp", ""))
+        except (ValueError, TypeError, AttributeError):
+            return False
+        return start <= ts < end and not any(a <= ts < b for a, b in exclusions)
+
+    def finish(reply=None):
+        if turn and turn["eligible"] and turn["answered"]:
+            result["assistant_turns"] += 1
+            result["clock_reads"] += int(turn["clock"])
+            if reply is not None:
+                result["answered_turns"] += 1
+                result["handbacks"] += int(is_handback(reply, turn["last"]))
+
+    for row in records(path):
+        payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+        if row.get("type") == "session_meta" and first_meta:
+            first_meta = False
+            source = payload.get("source")
+            if isinstance(source, dict) and "subagent" in source:
+                return Counter()
             continue
-    report = {key: totals[key] for pair in METRICS.items() for key in pair}
+        if row.get("type") != "event_msg" or payload.get("type") != "item_completed":
+            continue
+        item = payload.get("item") if isinstance(payload.get("item"), dict) else {}
+        kind = item.get("type")
+        if kind == "AgentMessage" and turn is not None:
+            text = _codex_text(item.get("content"))
+            turn["answered"] = True
+            if text.strip():
+                turn["last"] = answer = text
+        elif kind == "CommandExecution" and turn is not None and CLOCK.match(_codex_command(item)):
+            turn["clock"] = True
+        elif kind == "UserMessage":
+            eligible = in_window(row)
+            content = _codex_text(item.get("content"))
+            if answer and eligible and not content.startswith("<") and len(content) < 600:
+                result["readable_replies"] += 1
+                result["reasks"] += int(is_reask(content))
+            finish(content if eligible else None)
+            turn = {"eligible": eligible, "last": "", "answered": False, "clock": False}
+            answer = ""
+    finish()
+    return result
+
+
+def diagnose(projects, ledger, start, end, exclusions=(), *, recent_only=False, codex_sessions=None):
+    """Totals over the agents present, and the same counts per agent under "by_agent". `projects`
+    is Claude's transcript folder and `codex_sessions` Codex's; a missing folder is an agent this
+    machine does not use."""
+    if not projects.is_dir() and not (codex_sessions and codex_sessions.is_dir()):
+        raise ValueError("No Claude transcripts or Codex sessions are available")
+    keys = [key for pair in METRICS.items() for key in pair]
+    by_agent = {}
+    if projects.is_dir():
+        totals = Counter()
+        for path in projects.rglob("*.jsonl"):
+            if "subagents" in path.relative_to(projects).parts:
+                continue
+            try:
+                if recent_only and path.stat().st_mtime < start:
+                    continue
+                totals.update(counts(path, start, end, exclusions))
+            except FileNotFoundError:
+                continue
+        by_agent["claude"] = {key: totals[key] for key in keys}
+    if codex_sessions and codex_sessions.is_dir():
+        totals = Counter()
+        for path in codex_sessions.rglob("rollout-*.jsonl"):
+            try:
+                if path.stat().st_mtime < start:
+                    continue
+                totals.update(codex_counts(path, start, end, exclusions))
+            except FileNotFoundError:
+                continue
+        by_agent["codex"] = {key: totals[key] for key in keys}
+    report = {key: sum(agent[key] for agent in by_agent.values()) for key in keys}
+    report["by_agent"] = by_agent
     report["permission_prompts"] = None
     if ledger and ledger.is_file():
         prompts = 0
