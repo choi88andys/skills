@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 (2026-12-09)
+
+- Record the daily snapshot on a machine that uses only Codex. 0.2.0 skipped it when no Claude transcript folder existed.
+
 ## 0.2.0 (2026-12-09)
 
 - Support Codex: the pieces chosen for a project run in Codex through the Codex manifest's hooks, an edit there is judged per file of its patch, a protection that would ask blocks instead (a Codex hook cannot ask), and test-outcome protection stays in Claude Code because Codex hooks carry no exit code.
