@@ -5,6 +5,8 @@ import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+import protection
+import workflows
 from runner import DAY, held_out
 
 WEEKLY_OFFERS = 2
@@ -28,9 +30,31 @@ class Entry:
 ANSWER = Entry("answer-first", "rule", "communication", "reasks", "reasks",
                "Count sessions with a request for another explanation.",
                "Lead with the answer in one plain sentence, then give supporting details.")
-ENTRIES = {ANSWER.id: ANSWER}
+PIECES = (
+    Entry("secret-before-push", "hook", "safety", "safety", "git",
+          "Check outgoing Git history for recognizable credentials before a push.", ""),
+    Entry("dangerous-command", "hook", "safety", "safety", "install",
+          "Stop recognized destructive shell operations and suspicious outgoing transfers.", ""),
+    Entry("protected-write", "hook", "concurrent work", "safety", "git",
+          "Block edits on the default, main, master and develop branches.", ""),
+    Entry("main-checkout", "hook", "concurrent work", "safety", "git",
+          "Keep a primary protected checkout on its branch during branch switches.", ""),
+    Entry("test-outcomes", "hook", "verification", "safety", "git",
+          "Require a successful run of your chosen test command after project changes.", ""),
+    Entry("instruction-change", "hook", "context", "reasks", "instructions",
+          "Compare loaded instructions with their current files and flag changes.", ""),
+    Entry("compaction-checkpoint", "hook", "context", "reasks", "compact",
+          "Save a local checkpoint and restore it after compaction.", ""),
+    Entry("commit-review", "skill", "verification", "handbacks", "commit",
+          "Score the staged diff and review changes that meet the risk criteria.", ""),
+    Entry("investigation", "skill", "verification", "handbacks", "debugging",
+          "Test a root-cause hypothesis before editing and verify the original symptom.", workflows.INVESTIGATION),
+    ANSWER,
+)
+ENTRIES = {entry.id: entry for entry in PIECES}
 
-SCHEMA = """
+SCHEMA = workflows.SCHEMA + """
+CREATE TABLE IF NOT EXISTS catalog_signals(project TEXT, signal TEXT, PRIMARY KEY(project,signal));
 CREATE TABLE IF NOT EXISTS catalog_choices (
     project TEXT, piece TEXT, enabled INTEGER NOT NULL, trial TEXT, PRIMARY KEY(project,piece));
 CREATE TABLE IF NOT EXISTS catalog_offers (
@@ -88,6 +112,11 @@ def configure(db, scope, piece, enabled):
 def signals(db, scope):
     latest = db.execute("SELECT report FROM snapshots ORDER BY day DESC LIMIT 1").fetchone()
     result = {"install"}
+    result.update(r[0] for r in db.execute("SELECT signal FROM catalog_signals WHERE project=?", (scope,)))
+    if (Path(scope) / ".git").exists():
+        result.add("git")
+    if any((Path(scope) / name).is_file() for name in ("AGENTS.md", "CLAUDE.md", ".claude/CLAUDE.md")):
+        result.add("instructions")
     if latest:
         result.update(k for k, v in json.loads(latest[0]).items() if isinstance(v, int) and v > 0)
     return result
@@ -125,6 +154,8 @@ def answer(db, scope, session, prompt):
         return
     db.execute("UPDATE catalog_offers SET session=NULL WHERE project=? AND session=?", (scope, session))
     if prompt.strip().casefold() in ("yes", "네", "예", "응"):
+        if row["piece"] == "test-outcomes":
+            return {"systemMessage": "Choose a foreground test command with /harness-trials:review to enable test verification."}
         configure(db, scope, row["piece"], True)
         return {"systemMessage": f"Enabled {row['piece']} in this project."}
 
@@ -139,11 +170,86 @@ def assigned(db, scope, entry, session):
     return bool(session) and not held_out(db, row["trial"], session, time.time(), row["trial"])
 
 
+def operational_signals(db, scope, event):
+    name = event.get("hook_event_name")
+    prompt = event.get("prompt") or ""
+    matches = []
+    if name == "PreCompact":
+        matches.append("compact")
+    elif name == "UserPromptSubmit":
+        if workflows.BUG.search(prompt):
+            matches.append("debugging")
+        if workflows.COMMIT.search(prompt):
+            matches.append("commit")
+    for signal in matches:
+        db.execute("INSERT OR IGNORE INTO catalog_signals VALUES(?,?)", (scope, signal))
+
+
 def dispatch(db, event):
+    name = event.get("hook_event_name")
+    sid = event.get("session_id")
+    if not sid:
+        return
     scope = project(event.get("cwd") or Path.cwd())
-    if event.get("hook_event_name") == "UserPromptSubmit" and assigned(db, scope, ANSWER, event.get("session_id")):
-        record(db, scope, ANSWER.id, "shown")
-        return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": ANSWER.instruction}}
+    if name == "PreToolUse" and event.get("tool_name") in protection.EDIT_TOOLS:
+        tool_input = event.get("tool_input") or {}
+        path = tool_input.get("file_path") or tool_input.get("notebook_path")
+        if path:
+            target = (Path(event["cwd"]) / path).resolve()
+            scope = project(next(p for p in target.parents if p.is_dir()))
+    operational_signals(db, scope, event)
+    enabled = {r[0] for r in db.execute("SELECT piece FROM catalog_choices WHERE project=? AND enabled=1", (scope,))}
+    tool = event.get("tool_name")
+    hints = []
+    for piece in sorted(enabled):
+        if piece not in ENTRIES:
+            continue
+        entry = ENTRIES[piece]
+        if name == "PreToolUse":
+            reason = None
+            if tool == "Bash" and piece in ("secret-before-push", "dangerous-command", "main-checkout"):
+                reason = protection.bash_check(piece, event)
+            if tool in protection.EDIT_TOOLS and piece == "protected-write":
+                reason = protection.protected_write(event, scope)
+            if reason:
+                record(db, scope, piece, "block")
+                return {"hookSpecificOutput": {"hookEventName": name, "permissionDecision": "deny",
+                                               "permissionDecisionReason": reason}}
+            continue
+        if piece == "test-outcomes":
+            value = workflows.verify(db, scope, sid, event)
+            if value in ("passed", "failed", "exhausted"):
+                record(db, scope, piece, value)
+                if value == "exhausted":
+                    return {"systemMessage": "Verification is still incomplete after three reminders."}
+            elif value:
+                record(db, scope, piece, "block")
+                return {"decision": "block", "reason": value}
+            continue
+        if piece == "instruction-change" and name in ("PostToolUse", "UserPromptSubmit"):
+            if assigned(db, scope, entry, sid):
+                hint = workflows.drift(db, scope, sid, event)
+                if hint:
+                    hints.append(hint)
+                    record(db, scope, piece, "shown")
+        if piece == "compaction-checkpoint" and (name == "PreCompact" or
+                (name == "SessionStart" and event.get("source") == "compact")) and assigned(db, scope, entry, sid):
+            hint = workflows.checkpoint(db, scope, sid, event)
+            if hint:
+                record(db, scope, piece, "saved" if name == "PreCompact" else "restored")
+                if name == "PreCompact":
+                    return hint
+                hints.append(hint)
+        if name == "UserPromptSubmit":
+            prompt = event.get("prompt") or ""
+            if (piece == ANSWER.id or (piece == "commit-review" and workflows.COMMIT.search(prompt)) or
+                    (piece == "investigation" and workflows.BUG.search(prompt))):
+                if assigned(db, scope, entry, sid):
+                    hint = workflows.commit_review(scope) if piece == "commit-review" else entry.instruction
+                    hints.append(hint)
+                    record(db, scope, piece, "shown")
+    if hints:
+        return {"hookSpecificOutput": {"hookEventName": name, "additionalContext": "\n".join(hints)}}
 
 
 def command(parser):
@@ -152,6 +258,7 @@ def command(parser):
     cat.add_argument("piece", nargs="?", choices=ENTRIES)
     cat.add_argument("--project", default=".")
     cat.add_argument("--consent", action="store_true")
+    cat.add_argument("--test-command")
     cat.add_argument("--block", type=int)
     cat.add_argument("--judgment", choices=("correct", "wrong"))
 
@@ -178,5 +285,11 @@ def execute(db, args):
     else:
         if args.operation == "enable" and not args.consent:
             raise ValueError("Explicit consent is required to enable a catalog entry")
+        if args.operation == "enable" and args.piece == "test-outcomes":
+            if not args.test_command or not (Path(scope) / ".git").exists():
+                raise ValueError("Choose a foreground test command and a Git project")
+            if any(ch in args.test_command for ch in (";", "&", "|", "\n", "`", "$", ">", "<")):
+                raise ValueError("Choose a single foreground test invocation")
+            db.execute("INSERT OR REPLACE INTO catalog_tests VALUES(?,?)", (scope, args.test_command.strip()))
         configure(db, scope, args.piece, args.operation == "enable")
     return {"piece": args.piece, "operation": args.operation}

@@ -319,7 +319,8 @@ class TrialTest(unittest.TestCase):
         for skill in manifest["skills"]:
             self.assertTrue((ROOT / skill / "SKILL.md").is_file())
         self.assertEqual(codex["hooks"], {"hooks": {}})
-        self.assertNotIn("PreToolUse", json.loads((ROOT / "hooks/hooks.json").read_text())["hooks"])
+        groups = json.loads((ROOT / "hooks/hooks.json").read_text())["hooks"]["PreToolUse"]
+        self.assertTrue(all(h["command"].endswith("hook catalog") for g in groups for h in g["hooks"]))
 
 
 if __name__ == "__main__":
