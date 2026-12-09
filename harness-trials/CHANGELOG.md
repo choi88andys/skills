@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2 (2026-12-09)
+
+- Keep the review skill under the default `skills/review/` folder and drop the explicit skills path for Claude Code. A plugin loaded through a symlinked local marketplace refused that path ("Path escapes plugin directory") and loaded no skill.
+- Leave headless runs out of trials and counts: a session started by `claude -p` or the SDK joins no trial group, a Codex exec run is not measured, earlier samples of such runs are removed, and the runner beside the trial database is refreshed at session start.
+
 ## 0.2.1 (2026-12-09)
 
 - Record the daily snapshot on a machine that uses only Codex. 0.2.0 skipped it when no Claude transcript folder existed.

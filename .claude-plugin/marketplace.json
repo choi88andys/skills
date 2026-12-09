@@ -49,9 +49,6 @@
     {
       "name": "harness-trials",
       "description": "Choose project protections and workflow rules for Claude Code and Codex, and measure optional Claude Code hooks with local trials. Review results in either agent.",
-      "skills": [
-        "./review"
-      ],
       "keywords": [
         "hooks",
         "experiments",

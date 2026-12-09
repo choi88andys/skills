@@ -312,12 +312,17 @@ class TrialTest(unittest.TestCase):
         codex = json.loads((ROOT / ".codex-plugin/plugin.json").read_text())
         catalog = json.loads((ROOT.parent / ".claude-plugin/marketplace.json").read_text())
         entry, = (p for p in catalog["plugins"] if p["name"] == ROOT.name)
-        for key in ("name", "description", "keywords", "skills"):
+        for key in ("name", "description", "keywords"):
             self.assertEqual(manifest[key], entry[key])
             self.assertEqual(manifest[key], codex[key])
         self.assertEqual(manifest["version"], codex["version"])
-        for skill in manifest["skills"]:
+        # Claude finds skills under the default skills/<name>/ folder. An explicit path breaks a
+        # plugin loaded through a symlinked local marketplace ("Path escapes plugin directory").
+        self.assertNotIn("skills", manifest)
+        self.assertNotIn("skills", entry)
+        for skill in codex["skills"]:
             self.assertTrue((ROOT / skill / "SKILL.md").is_file())
+            self.assertTrue(skill.startswith("./skills/"))
         # Codex runs the same handlers in their Codex mode (tests/test_codex.py, CodexManifestTest).
         self.assertTrue(all("--agent codex" in h["command"] for groups in codex["hooks"]["hooks"].values()
                             for g in groups for h in g["hooks"]))
