@@ -1,0 +1,37 @@
+# Roadmap
+
+## Measure existing pieces
+
+Begin with local diagnostics, an opt-in trial for an existing advisory hook, a fixed assignment per session, and a human-visible verdict. Apply the same trial to a newly generated piece once the user accepts it. Keep protective pieces enabled throughout and audit blocks and reviewed false positives. A user's stated goal is a display target. Their keep-or-remove choice takes precedence for style.
+
+Measure silently each active day. Decide as soon as the evidence supports a difference and record no effect after four weeks without a clear result. Roughly one in five sessions holds the piece out. Deliver one line for a proposal or verdict and let people inspect saved conclusions later. Keep session-start notes out of model context. Keep all conversations local. A user can inspect the numbers-only card and choose whether and where to share it.
+
+## Generate new pieces
+
+The next pilot begins with the maintainer's environment. Discover a recurring pain in the background and accept candidates with a mechanical judge. Freeze the judge and safety pieces before dispatch. Cap spend per week and run the worker in an isolated copy. Preserve partial work on timeout and include it in the next attempt's brief. Replay the result on local historical conversations. A successful replay earns a one-line yes/no proposal in chat. Consent enables the trial. Live sessions decide whether to retain the piece. The user enters no build command and supplies no confidence score. Keep scoring, transcripts and replay inputs local. Exclude output rewriting or translation stages.
+
+## Catalog and later candidates
+
+The catalog provides starting choices. Port candidates independently after checking for personal paths, private infrastructure and organization-specific assumptions.
+
+- Safety: dangerous-command protection, secret-leak protection and optional protected-branch writes.
+- Concurrent work: a worktree per session, main checkout protection and cleanup after merge.
+- Verification: checking test outcomes before completion and checking unsupported capability claims.
+- Context: compaction checkpoints, per-prompt retrieval and instruction-change notices.
+- Friction: permission audits and a preference for taking reversible defaults. The defaults piece depends on both command and secret protection and must be evaluated against user reversals.
+- Communication: an experimental answer-shape preference with a user override.
+- Skills: commit review, code review, investigation and session handoff.
+
+Exclude company workflows, private messaging and tracker rules, account routing, cross-session coordination services, device control, host-specific operations and the model-context session-start digest.
+
+## Pilot decisions
+
+The pilot uses the working name `harness-trials` and release channel 0.1.0. Participants start with local measurement and the bundled catalog. The final name and colleague roster remain open. Participants may send a numbers-only card to the maintainer themselves. Revisit any shared reporting service after the pilot. Enable automatic generation for colleagues only after the maintainer's pilot demonstrates the full loop.
+
+The pilot entries and their checks live in `scripts/catalog.py` and `scripts/basic_rules.py`. Later candidates are worktrees per session, post-merge cleanup, unsupported capability claims, per-prompt retrieval, permission audits, reversible defaults, broader code review and session handoff. Keep additional basic rules for later waves as their signals become measurable.
+
+## Catalog delivery
+
+Consent belongs to a single entry and project on this machine. The nearest Git root defines a project, or the working directory outside Git. The dispatcher reads local choices. Bundled instructions add context only when their trigger matches an enabled entry. The catalog itself adds no per-entry startup instructions.
+
+Show one human-visible offer at a session start, after any outstanding verdict. The rolling weekly limit lives in `scripts/catalog.py`. A reply applies only to the first user prompt in the proposing session. The review skill also supports browsing and explicit choices. Protective entries record blocks and human-reviewed mistakes, computed checks report their observations, and advisory entries share the existing session assignment and deadline. Allow one active catalog trial per project. Keep its cohorts local. A direct keep or disable decision takes precedence.

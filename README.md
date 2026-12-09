@@ -1,6 +1,6 @@
 # skills
 
-A collection of Claude Code and Codex skills and plugins for Spec-Driven Development (SDD).
+A marketplace for Claude Code and Codex plugins. Each plugin has its own installation instructions, changelog, and release channels.
 
 The flagship plugin is [`immutable`](immutable/) — an append-only SDD toolkit covering the full 7-step flow (problem framing → pitch → app-side design → CEO-style scope review → engineering review → ADR → PR creation) using only the plugin; no external harness required.
 
@@ -9,8 +9,9 @@ The flagship plugin is [`immutable`](immutable/) — an append-only SDD toolkit 
 | Plugin | Skills | Purpose |
 |---|---|---|
 | [`immutable`](immutable/) | `/immutable:init`, `/immutable:office-hours`, `/immutable:prd`, `/immutable:design`, `/immutable:plan-review-ceo`, `/immutable:plan-review-eng`, `/immutable:adr`, `/immutable:ship`, `/immutable:migrate` | Append-only SDD — bootstrap starters, run the 7-step flow from problem framing through PR creation, and migrate v0.4 repos to the v0.5 profile system. Single plugin install. |
+| [`harness-trials`](harness-trials/) | `/harness-trials:review` | Project protections, basic rules and consent-based trials for Claude Code hooks. |
 
-## Quick start
+## Quick start with immutable
 
 In Codex CLI, install the marketplace and plugin from a revision that contains the Codex catalog:
 

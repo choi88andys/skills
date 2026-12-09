@@ -35,14 +35,15 @@ def main():
         "hooks": [{"type": "command",
                    "command": f"if [ -f {guard} ]; then exec python3 -B {guard}; fi; cat >/dev/null; exit 0"}],
     }]}}
+    # Both catalogs use the same release-independent plugin directory names.
     catalog = {
         "name": market["name"],
         "plugins": [{
-            "name": entry["name"],
-            "source": {"source": "local", "path": entry["source"]},
+            "name": item["name"],
+            "source": {"source": "local", "path": item["source"]},
             "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
             "category": "Productivity",
-        }],
+        } for item in market["plugins"]],
     }
     outputs = {
         market_path: market,

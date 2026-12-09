@@ -45,6 +45,19 @@
         "./plan-review-eng",
         "./ship"
       ]
+    },
+    {
+      "name": "harness-trials",
+      "description": "Choose project protections and workflow rules, and measure optional Claude Code hooks with local trials. Review results in Claude Code or Codex.",
+      "skills": [
+        "./review"
+      ],
+      "keywords": [
+        "hooks",
+        "experiments",
+        "local-first"
+      ],
+      "source": "./harness-trials"
     }
   ]
 }

@@ -1,0 +1,16 @@
+{
+  "name": "harness-trials",
+  "version": "0.1.0",
+  "description": "Choose project protections and workflow rules, and measure optional Claude Code hooks with local trials. Review results in Claude Code or Codex.",
+  "skills": [
+    "./review"
+  ],
+  "keywords": [
+    "hooks",
+    "experiments",
+    "local-first"
+  ],
+  "hooks": {
+    "hooks": {}
+  }
+}

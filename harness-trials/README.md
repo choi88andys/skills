@@ -1,0 +1,86 @@
+# Harness Trials
+
+Find out whether an optional Claude Code hook helps on your machine. Each trial compares sessions that receive the hook with a random group that skips it. The plugin also counts requests for another explanation, simple hand-backs, and observed permission notifications.
+
+## Install
+
+Open Claude Code in a project on macOS or Linux with Python 3.9 or later. Run these two commands in the Claude Code prompt:
+
+```text
+/plugin marketplace add choi88andys/skills
+/plugin install harness-trials@skills
+```
+
+Restart Claude Code, then enter `/harness-trials:review` and ask “Which pieces would help in this project?” You can inspect every entry and turn one on or off by name. Installation starts local measurement. Each catalog piece waits for your consent. Git, Bash and Perl are required for the repository and shell protections. To leave the pilot, restore any existing hooks you enrolled, then use `/plugin uninstall harness-trials@skills`.
+
+## What you can try
+
+- Protect work before a risky command or push, keep protected branches and their primary checkout intact, or require a successful test result after changes.
+- Receive a notice when loaded instructions change, save decisions through compaction, try answer-first replies, review a commit or investigate a bug.
+- Check project instructions for stale paths, duplicate rules, formatting and other mechanically detectable problems. Inspect the file and line for each match before deciding what to edit.
+
+Protective checks cover recognized Claude tool calls and Git objects within the local scan budget. An opaque command or oversized transfer may require separate inspection. The audit shows which decisions you have reviewed. Advisory trials compare session outcomes such as requests for clarification. One catalog trial can run at a time in a project. Computed checks can run together.
+
+## Start a pilot
+
+Requires Python 3.9+ and a Unix-like host. From the marketplace checkout, launch:
+
+```sh
+claude --plugin-dir "$PWD/harness-trials"
+```
+
+Measurement starts with the session. The first time the plugin recognizes a time, clarity, or hand-back hint, it can offer a trial. Reply to the proposal in chat. For other hooks or to view the latest results, ask Claude to review your hook trials, or use `/harness-trials:review`. Codex provides the review skill for the same local results. Automatic capture runs in Claude Code.
+
+Use the review skill to enroll an existing synchronous Bash command hook that only supplies optional advice. The settings edit requires consent and targets one exact command at one event. A safety hook stays on in every session. To count its blocks, point the safety observer at its local JSONL log and rule name. It counts records with `verdict: "block"` and counts known wrong blocks among those explicitly labeled with a boolean `wrong_block`. Unreviewed blocks stay visible in the difference between total and reviewed.
+
+## What a verdict means
+
+A session stays in one group for the duration of a trial. Its first measured close counts once if the assistant responded after assignment, including when the user needed no follow-up. The outcome is whether an eligible, completed session had at least one selected event after enrollment. The supported events are a re-ask, a hand-back, or a turn with a direct Bash clock query. The diagnostic report also gives turn-level counts. A re-ask and a hand-back use different denominators. The detectors recognize English and Korean patterns and can miss other phrasing.
+
+The background job reads a closed session's transcript locally. It compares the two groups at most once per elapsed trial day. The two-sided Hoeffding bound splits the error budget across the possible looks; its constants and deadline live in `scripts/runner.py` and `scripts/trials.py`. A clear difference can end a trial early. At four weeks the next evaluation records “no effect” if the difference is still unclear. Small samples and missing session-end events reduce the chance of detecting an effect. The result includes measured sessions per group and the total assigned.
+
+A favorable verdict leaves the hook enabled. An unfavorable or inconclusive verdict retires it by skipping the enrolled command. The settings retain the original command for recovery. An explicit keep or remove choice overrides the measurement. Use `restore` before removing the plugin to undo a settings edit. A missing runner or unavailable registry falls back to the original command.
+
+## Settings that a repository manages
+
+A settings file that is a symlink, or that git tracks, belongs to a dotfiles repository or a team, so the plugin never edits it in place. `enroll` registers the trial as pending and prints the change instead: the wrapped command and a one-line patch to make through that repository's normal review. Each machine starts the trial at its next session once the change is live there, including machines that never ran `enroll`. `restore` likewise prints the reverse change; the trial ends at once, and its runner runs the original command until the change lands.
+
+The wrapper finds each machine's runner through `$HOME` and the data directory variables, never an absolute path. On a machine without the plugin, or without Python, it runs the original command unchanged.
+
+## Several machines of one user
+
+Set `HARNESS_TRIALS_SHARED` to a folder the user already syncs between their own machines, such as a directory in their dotfiles repository. Each machine writes its arm counts there under its host name, with no command text, path or transcript, and every verdict pools the counts of all of them, which shortens a trial. Syncing the folder is the user's own job; the plugin never commits or uploads it. Without the variable each machine judges alone.
+
+## Local interface
+
+Run from this plugin's directory:
+
+```sh
+python3 -B scripts/app.py diagnose --since 2026-01-01 --until 2026-01-08
+python3 -B scripts/app.py inventory --settings ~/.claude/settings.json
+python3 -B scripts/app.py status
+python3 -B scripts/app.py card
+```
+
+Dates without offsets use local time. The end is exclusive. Pass a pair of explicit offsets to `--exclude START END` for a known noisy interval. `--projects` selects a transcript directory. `--permission-ledger` accepts historical notification JSONL with an ISO `ts`; a legacy “Session paused” notification is excluded. Without that ledger, the plugin counts its own permission events from installation onward and returns null for a window that predates observation.
+
+On days when Claude runs, the first background job collects completed trial sessions, checks elapsed trial days and saves yesterday's aggregate. A later session displays a one-line notice for new conclusions. For unattended evaluation, schedule `python3 -B /absolute/path/to/scripts/app.py daily` in a user scheduler after opting in. When Claude and the scheduler are both idle, the next run evaluates the elapsed deadline.
+
+State lives under `$XDG_DATA_HOME/harness-trials` (default `~/.local/share/harness-trials`), or `$HARNESS_TRIALS_HOME` for an isolated pilot. The registry stores local commands, settings locations, session assignments, temporary pointers to closed transcripts and aggregate outcomes. An enabled compaction checkpoint also keeps a bounded local excerpt from that session. The instruction-change check retains local paths and content digests. The report card previews counts under fixed metric labels. Sharing with anyone else is manual; only the optional shared folder above receives counts automatically, and only the user's own machines read it.
+
+See [the roadmap](ROADMAP.md) for catalog candidates and the automatic piece-generation pilot.
+
+## Basic rules and language comparison
+
+Use the review skill to inspect the catalog or ask it to check your project. Computed checks inspect agent instructions, skills and staged source. Each match has a file and line. Enabling a check saves its starting count. Its next check reports the difference. Inspect a match before changing a file.
+
+The language check considers instruction prose in any script, including Latin-only text. It distinguishes potential non-English prose from unclassified prose. For finer Latin-script identification, install the optional Python package `langid` in the interpreter running the check. Keep localized output and examples in their intended language.
+
+To measure an original and a human-reviewed English alternative, run the review command with a Python interpreter that has `tiktoken` installed. The first run fetches the public reference vocabulary. The input texts are tokenized locally. The reference count can increase or decrease and depends on the encoding. To prepare these optional tools in a virtual environment:
+
+```sh
+python3 -m venv ~/.local/share/harness-trials/language-env
+~/.local/share/harness-trials/language-env/bin/python -m pip install langid tiktoken
+```
+
+From the plugin directory, use that interpreter for `scripts/app.py catalog check machine-english` or `scripts/app.py catalog compare --before ORIGINAL --after ENGLISH --language fr`. Supply the original language for each comparison. Short text, code-like prose and mixed-language lines may need human inspection.
