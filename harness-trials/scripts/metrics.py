@@ -63,6 +63,19 @@ def records(path):
                 yield row
 
 
+def headless(path):
+    """Whether nobody drove a session: a Claude transcript whose first entrypoint starts with "sdk"
+    (claude -p, the SDK), or a Codex rollout started by codex exec. Such sessions are not measured."""
+    for row in records(path):
+        entry = row.get("entrypoint")
+        if isinstance(entry, str):
+            return entry.startswith("sdk")
+        payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+        if row.get("type") == "session_meta":
+            return payload.get("source") == "exec" or payload.get("originator") == "codex_exec"
+    return False
+
+
 def counts(path, start, end, exclusions=(), *, trial=False):
     """Count the user's next reply against the answer it follows, one file per session."""
     result = Counter()
@@ -167,7 +180,8 @@ def codex_counts(path, start, end, exclusions=()):
         if row.get("type") == "session_meta" and first_meta:
             first_meta = False
             source = payload.get("source")
-            if isinstance(source, dict) and "subagent" in source:
+            if isinstance(source, dict) and "subagent" in source or source == "exec" \
+                    or payload.get("originator") == "codex_exec":
                 return Counter()
             continue
         if row.get("type") != "event_msg" or payload.get("type") != "item_completed":
@@ -209,6 +223,8 @@ def diagnose(projects, ledger, start, end, exclusions=(), *, recent_only=False, 
                 continue
             try:
                 if recent_only and path.stat().st_mtime < start:
+                    continue
+                if headless(path):
                     continue
                 totals.update(counts(path, start, end, exclusions))
             except FileNotFoundError:

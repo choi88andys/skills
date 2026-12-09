@@ -15,7 +15,7 @@ import time
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from metrics import METRICS, counts, records
+from metrics import METRICS, counts, headless, records
 from catalog import SCHEMA as CATALOG_SCHEMA
 from runner import DATABASE, DAY, DURATION
 
@@ -387,6 +387,11 @@ def collect_outcomes(db):
         """).fetchall()
     for item in pending:
         try:
+            if headless(Path(item["path"])):
+                # Enrolled before the runner skipped headless runs: it never belonged to a group.
+                db.execute("DELETE FROM samples WHERE piece=? AND session=?", (item["piece"], item["session"]))
+                db.commit()
+                continue
             result = counts(Path(item["path"]), item["first_seen"], item["started"] + DURATION, trial=True)
         except OSError:
             continue
@@ -399,6 +404,22 @@ def collect_outcomes(db):
     db.execute("""DELETE FROM ended WHERE NOT EXISTS (
         SELECT 1 FROM samples JOIN trials USING(piece) WHERE samples.session=ended.session
         AND outcome IS NULL AND state='running' AND choice IS NULL)""")
+    db.commit()
+
+
+def drop_headless(db, projects):
+    """Remove samples whose session was headless, found by session id under Claude's transcript
+    folder. Runners before 0.2.2 enrolled such runs, and an already measured one is no longer in
+    the `ended` queue collect_outcomes reads. A sample checked once is remembered."""
+    db.execute("CREATE TABLE IF NOT EXISTS checked_samples(session TEXT PRIMARY KEY)")
+    for (session,) in db.execute("""SELECT DISTINCT session FROM samples
+                                    WHERE session NOT IN (SELECT session FROM checked_samples)""").fetchall():
+        found = next(iter(Path(projects).glob(f"*/{session}.jsonl")), None) if Path(projects).is_dir() else None
+        if found is None:
+            continue
+        if headless(found):
+            db.execute("DELETE FROM samples WHERE session=?", (session,))
+        db.execute("INSERT OR IGNORE INTO checked_samples VALUES(?)", (session,))
     db.commit()
 
 
