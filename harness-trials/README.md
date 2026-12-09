@@ -50,3 +50,18 @@ On days when Claude runs, the first background job collects completed trial sess
 State lives under `$XDG_DATA_HOME/harness-trials` (default `~/.local/share/harness-trials`), or `$HARNESS_TRIALS_HOME` for an isolated pilot. The registry stores local commands, settings locations, session assignments, temporary pointers to closed transcripts and aggregate outcomes. Transcript text stays in Claude's own files. The report card previews counts under fixed metric labels. Sharing with anyone else is manual; only the optional shared folder above receives counts automatically, and only the user's own machines read it.
 
 See [the roadmap](ROADMAP.md) for catalog candidates and the automatic piece-generation pilot.
+
+## Basic rules and language comparison
+
+Use the review skill to inspect the catalog or ask it to check your project. Computed checks inspect agent instructions, skills and staged source. Each match has a file and line. Enabling a check saves its starting count. Its next check reports the difference. Inspect a match before changing a file.
+
+The language check considers instruction prose in any script, including Latin-only text. It distinguishes potential non-English prose from unclassified prose. For finer Latin-script identification, install the optional Python package `langid` in the interpreter running the check. Keep localized output and examples in their intended language.
+
+To measure an original and a human-reviewed English alternative, run the review command with a Python interpreter that has `tiktoken` installed. The first run fetches the public reference vocabulary. The input texts are tokenized locally. The reference count can increase or decrease and depends on the encoding. To prepare these optional tools in a virtual environment:
+
+```sh
+python3 -m venv ~/.local/share/harness-trials/language-env
+~/.local/share/harness-trials/language-env/bin/python -m pip install langid tiktoken
+```
+
+From the plugin directory, use that interpreter for `scripts/app.py catalog check machine-english` or `scripts/app.py catalog compare --before ORIGINAL --after ENGLISH --language fr`. Supply the original language for each comparison. Short text, code-like prose and mixed-language lines may need human inspection.

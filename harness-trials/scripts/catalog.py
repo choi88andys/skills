@@ -5,6 +5,7 @@ import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+import basic_rules
 import protection
 import workflows
 from runner import DAY, held_out
@@ -51,9 +52,14 @@ PIECES = (
           "Test a root-cause hypothesis before editing and verify the original symptom.", workflows.INVESTIGATION),
     ANSWER,
 )
-ENTRIES = {entry.id: entry for entry in PIECES}
+BASIC = tuple(Entry(key, "check", "basic rules", "computed", key,
+                    "Count matching locations in project files.", instruction)
+              for key, instruction in basic_rules.RULES.items())
+ENTRIES = {entry.id: entry for entry in (*PIECES, *BASIC)}
 
 SCHEMA = workflows.SCHEMA + """
+CREATE TABLE IF NOT EXISTS catalog_checks (
+    project TEXT, piece TEXT, baseline INTEGER, latest INTEGER, PRIMARY KEY(project,piece));
 CREATE TABLE IF NOT EXISTS catalog_signals(project TEXT, signal TEXT, PRIMARY KEY(project,signal));
 CREATE TABLE IF NOT EXISTS catalog_choices (
     project TEXT, piece TEXT, enabled INTEGER NOT NULL, trial TEXT, PRIMARY KEY(project,piece));
@@ -78,10 +84,31 @@ def record(db, scope, piece, event):
 
 
 def describe(db, scope):
-    states = {r["piece"]: bool(r["enabled"]) for r in db.execute(
-        "SELECT piece,enabled FROM catalog_choices WHERE project=?", (scope,))}
-    return [{**asdict(e), "enabled": states.get(e.id, False), "always_loaded_tokens": 0}
-            for e in ENTRIES.values()]
+    states = {r["piece"]: r for r in db.execute("""SELECT c.piece,c.enabled,t.state,t.choice
+                  FROM catalog_choices c LEFT JOIN trials t ON t.piece=c.trial WHERE project=?""", (scope,))}
+    result = []
+    for entry in ENTRIES.values():
+        row = states.get(entry.id)
+        enabled = bool(row and row["enabled"] and (row["choice"] == "keep" or
+                       row["state"] not in ("worse", "no effect", "restored")))
+        result.append({**asdict(entry), "enabled": enabled, "always_loaded_tokens": 0})
+    return result
+
+
+def checks(db, scope, selected=None):
+    results = basic_rules.inspect(scope, selected)
+    for key, detail in results.items():
+        count = detail["matches"]
+        db.execute("DELETE FROM catalog_signals WHERE project=? AND signal=?", (scope, key))
+        if count:
+            db.execute("INSERT INTO catalog_signals VALUES(?,?)", (scope, key))
+        active = db.execute("SELECT enabled FROM catalog_choices WHERE project=? AND piece=?", (scope,key)).fetchone()
+        if active and active[0]:
+            db.execute("""INSERT INTO catalog_checks VALUES(?,?,?,?) ON CONFLICT(project,piece)
+                          DO UPDATE SET latest=excluded.latest""", (scope, key, count, count))
+            baseline, = db.execute("SELECT baseline FROM catalog_checks WHERE project=? AND piece=?", (scope,key)).fetchone()
+            detail["change_since_enable"] = count - baseline
+    return results
 
 
 def configure(db, scope, piece, enabled):
@@ -107,6 +134,9 @@ def configure(db, scope, piece, enabled):
         db.execute("UPDATE trials SET state='restored',choice='remove',announced=1 WHERE piece=?", (trial,))
     db.execute("INSERT OR REPLACE INTO catalog_choices VALUES(?,?,?,?)", (scope, piece, enabled, trial))
     record(db, scope, piece, "enabled" if enabled else "disabled")
+    if enabled and piece in basic_rules.RULES:
+        db.execute("DELETE FROM catalog_checks WHERE project=? AND piece=?", (scope, piece))
+        checks(db, scope, [piece])
 
 
 def signals(db, scope):
@@ -142,9 +172,10 @@ def offer(db, scope, session):
             WHERE c.project=? AND c.enabled=1 AND t.state='running' AND t.choice IS NULL""", (scope,)).fetchone():
             continue
         db.execute("INSERT INTO catalog_offers VALUES(?,?,?,?)", (scope, entry.id, now, session))
+        description = entry.instruction if entry.kind == "check" else entry.check
         terms = (" Test in about four of five sessions and retire after four weeks without improvement."
                  if entry.trial else "")
-        return {"systemMessage": f"Enable {entry.id} for this project? {entry.check}{terms} Reply yes or no."}
+        return {"systemMessage": f"Enable {entry.id} for this project? {description}{terms} Reply yes or no."}
 
 
 def answer(db, scope, session, prompt):
@@ -248,16 +279,25 @@ def dispatch(db, event):
                     hint = workflows.commit_review(scope) if piece == "commit-review" else entry.instruction
                     hints.append(hint)
                     record(db, scope, piece, "shown")
+    computed = enabled.intersection(basic_rules.RULES)
+    if computed and name == "PostToolUse" and tool in protection.EDIT_TOOLS:
+        for key, result in checks(db, scope, sorted(computed)).items():
+            if result["matches"]:
+                hints.append(f"{key}: {result['matches']} candidate locations. {ENTRIES[key].instruction}")
+                record(db, scope, key, "shown")
     if hints:
         return {"hookSpecificOutput": {"hookEventName": name, "additionalContext": "\n".join(hints)}}
 
 
 def command(parser):
     cat = parser.add_parser("catalog")
-    cat.add_argument("operation", choices=("list", "enable", "disable", "audit", "review-block", "keep"))
+    cat.add_argument("operation", choices=("list", "enable", "disable", "audit", "review-block", "keep", "check", "compare"))
     cat.add_argument("piece", nargs="?", choices=ENTRIES)
     cat.add_argument("--project", default=".")
     cat.add_argument("--consent", action="store_true")
+    cat.add_argument("--before", type=Path)
+    cat.add_argument("--after", type=Path)
+    cat.add_argument("--language")
     cat.add_argument("--test-command")
     cat.add_argument("--block", type=int)
     cat.add_argument("--judgment", choices=("correct", "wrong"))
@@ -267,6 +307,12 @@ def execute(db, args):
     scope = project(args.project)
     if args.operation == "list":
         return describe(db, scope)
+    if args.operation == "check":
+        if args.piece and args.piece not in basic_rules.RULES:
+            raise ValueError("Select a computed basic rule to check")
+        return checks(db, scope, [args.piece] if args.piece else None)
+    if args.operation == "compare":
+        return basic_rules.compare(args.before, args.after, args.language)
     if args.operation == "audit":
         return [dict(r) for r in db.execute("""SELECT id,piece,event,wrong FROM catalog_events
                       WHERE project=? ORDER BY id DESC LIMIT 100""", (scope,))]
