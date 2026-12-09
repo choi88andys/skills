@@ -11,6 +11,7 @@ import time
 from datetime import date, timedelta
 from pathlib import Path
 
+import catalog
 from metrics import METRICS, diagnose, instant
 from trials import (
     ADVISORY_EVENTS,
@@ -149,7 +150,7 @@ def cli():
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="action", required=True)
     hook = sub.add_parser("hook")
-    hook.add_argument("event", choices=("start", "reply", "background", "end", "permission"))
+    hook.add_argument("event", choices=("start", "reply", "background", "end", "permission", "catalog"))
     sub.add_parser("daily")
     sub.add_parser("status")
     sub.add_parser("pending")
@@ -180,6 +181,7 @@ def cli():
     choice = sub.add_parser("choose")
     choice.add_argument("piece", type=piece_id)
     choice.add_argument("decision", choices=("keep", "remove"))
+    catalog.command(sub)
     return p.parse_args()
 
 
@@ -189,15 +191,21 @@ def execute(args, db):
         if args.event == "start":
             # A wrapper that reached this machine through a shared settings file starts here.
             adopt(db, CLAUDE / "settings.json")
-            return notice(db) or proposal(db, event.get("session_id"))
+            return (notice(db) or proposal(db, event.get("session_id")) or
+                    catalog.offer(db, catalog.project(event.get("cwd") or Path.cwd()), event.get("session_id")))
         if args.event == "reply":
-            return proposal_reply(db, event)
+            return proposal_reply(db, event) or catalog.answer(
+                db, catalog.project(event.get("cwd") or Path.cwd()), event.get("session_id"), event.get("prompt") or "")
+        if args.event == "catalog":
+            return catalog.dispatch(db, event)
         if args.event == "background":
             background(db)
         elif args.event == "end":
             record_end(db, event)
         elif args.event == "permission":
             db.execute("INSERT INTO prompts(instant) VALUES(?)", (time.time(),))
+    elif args.action == "catalog":
+        return catalog.execute(db, args)
     elif args.action == "daily":
         background(db)
     elif args.action == "diagnose":
