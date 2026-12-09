@@ -40,6 +40,10 @@ def paths(root):
         if base.is_symlink():
             continue
         options.extend(islice(base.glob("**/*.md" if folder.endswith("rules") else "**/SKILL.md"), FILE_LIMIT))
+    if (root / ".git").exists():
+        names = git(root, "ls-files", "-z", "--", ":(glob)**/CLAUDE.md", ":(glob)**/AGENTS.md",
+                    ":(glob)**/SKILL.md", ":(glob)**/.claude/rules/**/*.md").split(b"\0")
+        options.extend(root / name.decode("utf-8", "surrogateescape") for name in names if name)
     instruction_paths = set(options)
     if (root / ".git").exists():
         staged = git(root, "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR").split(b"\0")
@@ -80,8 +84,10 @@ def inspect(scope, selected=None):
     root = Path(scope)
     findings = {key: [] for key in (RULES if selected is None else selected)}
     seen = set()
+    inspected = {"instructions": 0, "source": 0}
     linguistic = {"prose_letters": 0, "candidate_letters": 0, "unclassified_letters": 0}
     for path, instructions in paths(root):
+        inspected["instructions" if instructions else "source"] += 1
         relative = str(path.relative_to(root))
         fenced = False
         for number, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
@@ -130,6 +136,8 @@ def inspect(scope, selected=None):
                         linguistic[key] += letters
                         flag("machine-english")
     result = {key: {"matches": len(items), "locations": items[:20]} for key, items in findings.items()}
+    for key, detail in result.items():
+        detail["files_checked"] = inspected["source" if key in ("owned-todos", "commented-code") else "instructions"]
     if "machine-english" in result:
         total = linguistic["prose_letters"]
         linguistic["candidate_share"] = linguistic["candidate_letters"] / total if total else None

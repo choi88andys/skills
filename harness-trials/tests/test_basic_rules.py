@@ -62,3 +62,15 @@ class BasicRulesTest(unittest.TestCase):
             self.assertEqual(result["encoding"], "cl100k_base")
             self.assertEqual(result["tokens_saved"], result["before_tokens"] - result["after_tokens"])
             self.assertGreater(result["before_tokens"], 0)
+
+    def test_nested_tracked_instructions_and_empty_scope(self):
+        command = ["git", "-C", str(self.root)]
+        subprocess.run(command + ["init", "-q"], check=True)
+        detail = basic_rules.inspect(str(self.root), ["ascii-list-markers"])["ascii-list-markers"]
+        self.assertEqual(detail["files_checked"], 0)
+        nested = self.root / "client" / "AGENTS.md"
+        nested.parent.mkdir()
+        nested.write_text("\u2460 Check the result.")
+        subprocess.run(command + ["add", "client"], check=True)
+        detail = basic_rules.inspect(str(self.root), ["ascii-list-markers"])["ascii-list-markers"]
+        self.assertEqual((detail["files_checked"], detail["matches"]), (1, 1))
