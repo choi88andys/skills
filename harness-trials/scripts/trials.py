@@ -16,6 +16,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 from metrics import METRICS, counts, records
+from catalog import SCHEMA as CATALOG_SCHEMA
 from runner import DATABASE, DAY, DURATION
 
 ALPHA = 0.05
@@ -61,7 +62,7 @@ def database():
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     with closing(sqlite3.connect(root / DATABASE, timeout=5)) as db:
         db.row_factory = sqlite3.Row
-        db.executescript(SCHEMA)
+        db.executescript(SCHEMA + CATALOG_SCHEMA)
         with db:
             db.execute("INSERT OR IGNORE INTO metadata VALUES('observing_since', ?)", (time.time(),))
             db.commit()
@@ -292,7 +293,7 @@ def export_shared(db):
     if folder is None or not folder.is_dir():
         return
     data = {"schema": 1, "host": host_name(), "trials": {}}
-    for row in db.execute("SELECT piece, command, metric FROM trials WHERE state!='restored'").fetchall():
+    for row in db.execute("SELECT piece, command, metric FROM trials WHERE state!='restored' AND event!='catalog'").fetchall():
         data["trials"][row["piece"]] = {"command": command_key(row["command"]), "metric": row["metric"],
                                         "arms": {str(arm): list(pair) for arm, pair in arms(db, row["piece"]).items()}}
     content = (json.dumps(data, sort_keys=True, indent=2) + "\n").encode()
@@ -442,7 +443,7 @@ def notice(db):
     rows = db.execute("SELECT piece,state FROM trials WHERE " + verdicts).fetchall()
     if rows:
         db.execute("UPDATE trials SET announced=1 WHERE " + verdicts)
-        single = (rows[0]["piece"] + " — " + rows[0]["state"]) if len(rows) == 1 else f"{len(rows)} new conclusions"
+        single = (rows[0]["piece"].split(":")[0] + " — " + rows[0]["state"]) if len(rows) == 1 else f"{len(rows)} new conclusions"
         return {"systemMessage": single + ". View results with /harness-trials:review."}
 
 

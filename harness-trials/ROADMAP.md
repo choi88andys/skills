@@ -27,3 +27,9 @@ Exclude company workflows, private messaging and tracker rules, account routing,
 ## Pilot decisions
 
 The working package name is `harness-trials`. The manifest uses the requested 1.0.0 version; publication is a separate release decision. Keep the final name, catalog selection and colleague roster open. Start colleagues with measurement and the catalog. Enable generation for them after the maintainer's pilot demonstrates the full loop. Default to explicit consent for every piece. An optional reversible auto-enable mode and an unattended scheduling default remain decisions for the pilot. Register both clients from the start and implement automatic capture in Claude Code first.
+
+## Catalog delivery
+
+Consent belongs to a single entry and project on this machine. The nearest Git root defines a project, or the working directory outside Git. The dispatcher reads local choices. Bundled instructions add context only when their trigger matches an enabled entry. The catalog itself adds no per-entry startup instructions.
+
+Show one human-visible offer at a session start, after any outstanding verdict. The rolling weekly limit lives in `scripts/catalog.py`. A reply applies only to the first user prompt in the proposing session. The review skill also supports browsing and explicit choices. Protective entries record blocks and human-reviewed mistakes, computed checks report their observations, and advisory entries share the existing session assignment and deadline. Allow one active catalog trial per project. Keep its cohorts local. A direct keep or disable decision takes precedence.

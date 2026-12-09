@@ -18,7 +18,8 @@ def held_out(db, piece, session, now, command):
     """Assign once per session. Missing, expired and withdrawn enrollments run normally."""
     if not isinstance(session, str) or not session:
         return False
-    db.execute("BEGIN IMMEDIATE")
+    if not db.in_transaction:
+        db.execute("BEGIN IMMEDIATE")
     row = db.execute("SELECT started, state, choice FROM trials WHERE piece=? AND command=?", (piece, command)).fetchone()
     if not row:
         return False

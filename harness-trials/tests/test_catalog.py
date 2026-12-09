@@ -1,0 +1,40 @@
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from test_trials import app, trials
+import catalog
+
+
+class CatalogTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        env = patch.dict(os.environ, HARNESS_TRIALS_HOME=str(self.root / "state"))
+        env.start()
+        self.addCleanup(env.stop)
+        self.scope = catalog.project(self.root)
+        self.event = {"session_id": "one", "hook_event_name": "UserPromptSubmit", "cwd": self.scope}
+
+    def test_project_consent_single_use_and_assignment(self):
+        with trials.database() as db:
+            self.assertIsNone(catalog.dispatch(db, self.event))
+            db.execute("INSERT INTO snapshots VALUES('2026-01-01',?)", (json.dumps({"reasks": 3}),))
+            with patch.dict(catalog.ENTRIES, {catalog.ANSWER.id: catalog.ANSWER}, clear=True):
+                self.assertIn("answer-first", catalog.offer(db, self.scope, "one")["systemMessage"])
+            self.assertIsNone(catalog.answer(db, self.scope, "other", "yes"))
+            self.assertIn("Enabled", catalog.answer(db, self.scope, "one", "yes")["systemMessage"])
+            self.assertIsNone(catalog.answer(db, self.scope, "one", "yes"))
+            with patch("runner.secrets.randbelow", return_value=1):
+                self.assertIn("additionalContext", catalog.dispatch(db, self.event)["hookSpecificOutput"])
+            self.assertIsNone(catalog.dispatch(db, dict(self.event, cwd="/")))
+            with patch("runner.secrets.randbelow", return_value=0):
+                self.assertTrue(catalog.dispatch(db, self.event))
+                self.assertIsNone(catalog.dispatch(db, dict(self.event, session_id="two")))
+            catalog.configure(db, self.scope, "answer-first", False)
+            self.assertIsNone(catalog.dispatch(db, self.event))
+            self.assertEqual(db.execute("SELECT count(*) FROM samples").fetchone()[0], 2)
