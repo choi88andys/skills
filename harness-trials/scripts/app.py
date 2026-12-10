@@ -165,7 +165,8 @@ def codex_catalog(db, event):
     edit is one apply_patch, judged here per file. What Codex cannot honor is changed: an ask lets
     the call run in Codex, so it becomes a denial; a systemMessage has no owner channel there and
     is dropped. test-outcomes needs a command's exit code, which a Codex PostToolUse does not
-    carry, so it never runs for Codex."""
+    carry, so it never runs for Codex; nor do the subagent pieces (catalog.CLAUDE_ONLY), since a
+    Codex hook can neither read a subagent's task nor tell which subagent ran a command."""
     events = list(patch_files(event)) if event.get("tool_name") == "apply_patch" else [event]
     if event.get("tool_name") == "apply_patch" and not events and event.get("session_id"):
         # A patch whose files cannot be read cannot be judged; with a write protection on, hold it.
@@ -177,7 +178,7 @@ def codex_catalog(db, event):
                     "protection cannot judge it. Send the edit as a patch with file headers."}}
     hints = []
     for one in events:
-        result = catalog.dispatch(db, one, skip=("test-outcomes",))
+        result = catalog.dispatch(db, one, skip=("test-outcomes", *catalog.CLAUDE_ONLY))
         if not result:
             continue
         out = result.get("hookSpecificOutput") or {}

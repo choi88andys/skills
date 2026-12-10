@@ -18,7 +18,7 @@ The catalog provides starting choices. Port candidates independently after check
 - Concurrent work: a worktree per session, main checkout protection and cleanup after merge.
 - Verification: checking test outcomes before completion and checking unsupported capability claims.
 - Context: compaction checkpoints, per-prompt retrieval and instruction-change notices.
-- Friction: permission audits and a preference for taking reversible defaults. The defaults piece depends on both command and secret protection and must be evaluated against user reversals.
+- Friction: permission audits and a preference for taking reversible defaults. The defaults piece depends on both command and secret protection and must be evaluated against user reversals. It ships with a send guard: a message other people will read, such as chat, mail or a tracker comment, stays a draft until the user's latest message asks to send it. The two hold one boundary, where the agent stops and where it keeps going, and an instruction alone does not hold it.
 - Communication: an experimental answer-shape preference with a user override.
 - Skills: commit review, code review, investigation and session handoff.
 
@@ -28,7 +28,9 @@ Exclude company workflows, private messaging and tracker rules, account routing,
 
 The pilot uses the working name `harness-trials` and release channel 0.1.0. Participants start with local measurement and the bundled catalog. The final name and colleague roster remain open. Participants may send a numbers-only card to the maintainer themselves. Revisit any shared reporting service after the pilot. Enable automatic generation for colleagues only after the maintainer's pilot demonstrates the full loop.
 
-The pilot entries and their checks live in `scripts/catalog.py` and `scripts/basic_rules.py`. Later candidates are worktrees per session, post-merge cleanup, per-prompt retrieval, permission audits, reversible defaults, broader code review and session handoff. Keep additional basic rules for later waves as their signals become measurable. Further basic rules wait for the maintainer's selection: the pilot's candidate list is reviewed rule by rule before any of them ships.
+The pilot entries and their checks live in `scripts/catalog.py` and `scripts/basic_rules.py`. Later candidates are worktrees per session, post-merge cleanup, per-prompt retrieval, permission audits, reversible defaults with their send guard, broader code review and session handoff. Keep additional basic rules for later waves as their signals become measurable. Further basic rules wait for the maintainer's selection: the pilot's candidate list is reviewed rule by rule before any of them ships.
+
+Since 0.4.0 two pieces cover Claude Code subagents: a task gets the sentence that makes a subagent return a question instead of choosing, and a subagent cannot commit, push or write to GitHub. Codex is left out until its hooks can read a subagent's task and name the subagent behind a command.
 
 Since 0.3.0 `unbacked-claims` checks unsupported claims at the end of a turn. Two parts come next. Propose a repository's own entries from the user's transcripts: a denied capability that a later command contradicted, with that command as the probe. Give a promise a local home for users without a tracker: each follow-up names when it comes back (a date, a topic or a ticket) and shows only then, in its own project, so nothing piles into a list shown at every start; a follow-up that cannot name its trigger is dropped.
 

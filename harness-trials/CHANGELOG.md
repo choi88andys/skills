@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 (2026-12-10)
+
+- Add `subagent-questions`: a subagent task that lacks it gets one sentence telling the subagent to stop and return the question when a judgment call needs you, instead of choosing for you, and the main session is told what such a reply means. The task is changed in place, so the call is never refused. On a spec with two conflicting values, two of three subagents led with a guessed value without the sentence; with it, all three returned the question.
+- Add `subagent-readonly`: a subagent's commit, push, merge, rebase, tag, or pull request, issue, release or repository write is refused, so what persists goes through the main session after it reads the report. Reads pass, and so does text that only names those commands.
+- Both are offered once a project's sessions use a subagent, and run in Claude Code only.
+
 ## 0.3.0 (2026-12-10)
 
 - Add `unbacked-claims`: at the end of a turn, a reply that says CI or tests passed, or promises later work, with nothing in the turn behind it (a CI query, a test run, an issue or a scheduled task) is recorded. A project starts in observe mode, which never blocks; `catalog enforce unbacked-claims --consent` sends such a turn back with the reason, at most twice, and `catalog observe` returns to recording. The test claim only ever records. A repository adds its own claims, such as a denied capability and the probe that settles it, in `.claude/capabilities.json`. Claude Code and Codex both run it.
