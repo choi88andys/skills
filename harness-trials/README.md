@@ -34,11 +34,12 @@ Measurement starts with the session. The first time the plugin recognizes a time
 
 ## Codex
 
-Install the plugin from the same marketplace in Codex to run the pieces you chose for a project there too, and to count Codex sessions in the diagnostic report (`by_agent` splits Claude and Codex). Choices are stored per project on this machine, so a piece enabled in either agent applies to both. The plugin measures and offers only for the agents this machine uses; `scripts/app.py environment` shows what it found. Codex differs in three ways:
+Install the plugin from the same marketplace in Codex to run the pieces you chose for a project there too, and to count Codex sessions in the diagnostic report (`by_agent` splits Claude and Codex). Choices are stored per project on this machine, so a piece enabled in either agent applies to both. The plugin measures and offers only for the agents this machine uses; `scripts/app.py environment` shows what it found. Codex differs in four ways:
 
 - A Codex hook cannot ask you, and an ask there would let the call run, so a protection that would ask blocks instead and tells you how to decide.
 - The test-outcome protection needs a command's exit code, which Codex does not report to hooks, so it runs in Claude Code only.
 - Offers and their yes or no replies stay in Claude Code. Use the review skill in either agent to inspect or change choices.
+- The subagent pieces (`subagent-questions`, `subagent-readonly`) run in Claude Code only: a Codex hook can neither read a subagent's task nor tell which subagent ran a command.
 
 Codex runs plugin hooks only after you trust them. Untrusted hooks are skipped without a warning, so confirm the trust prompt when Codex shows it.
 

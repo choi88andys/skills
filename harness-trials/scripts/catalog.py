@@ -12,6 +12,7 @@ import basic_rules
 import claims
 import environment
 import protection
+import subagents
 import workflows
 from runner import DAY, held_out
 
@@ -58,8 +59,16 @@ PIECES = (
     Entry("unbacked-claims", "hook", "verification", "safety", "install",
           "At the end of a turn, find a reply that says tests or CI passed, or promises later work, with "
           "nothing in the turn behind it. It only records until you turn blocking on.", ""),
+    Entry("subagent-questions", "hook", "verification", "safety", "subagents",
+          "Add one sentence to every subagent task: on a judgment call that needs you, the subagent stops "
+          "and returns the question instead of choosing for you. Claude Code only.", ""),
+    Entry("subagent-readonly", "hook", "safety", "safety", "subagents",
+          "Stop a subagent from committing, pushing, merging, or writing a pull request, issue or release; "
+          "the main session does that after reading its report. Claude Code only.", ""),
     ANSWER,
 )
+# Pieces a Codex hook cannot run: it cannot read a subagent's task or tell which subagent ran a command.
+CLAUDE_ONLY = ("subagent-questions", "subagent-readonly")
 # Pieces with an observe mode (record only, the default) and a block mode the user turns on.
 MODAL = ("unbacked-claims",)
 BASIC = tuple(Entry(key, "check", "basic rules", "computed", key,
@@ -240,6 +249,8 @@ def operational_signals(db, scope, event):
     matches = []
     if name == "PreCompact":
         matches.append("compact")
+    elif name == "PreToolUse" and event.get("tool_name") == "Agent":
+        matches.append("subagents")   # the subagent pieces are offered once this project uses one
     elif name == "UserPromptSubmit":
         if workflows.BUG.search(prompt):
             matches.append("debugging")
@@ -304,8 +315,16 @@ def dispatch(db, event, skip=()):
         entry = ENTRIES[piece]
         if name == "PreToolUse":
             reason = None
+            if tool == "Agent" and piece == "subagent-questions":
+                result = subagents.escape_sentence(event)
+                if result:
+                    record(db, scope, piece, "appended")
+                    return result   # no other piece judges an Agent call
+                continue
             if tool == "Bash" and piece in ("secret-before-push", "dangerous-command", "main-checkout"):
                 reason = protection.bash_check(piece, event)
+            if tool == "Bash" and piece == "subagent-readonly":
+                reason = subagents.persist_check(event)
             if tool in protection.EDIT_TOOLS and piece == "protected-write":
                 reason = protection.protected_write(event, scope)
             if reason:

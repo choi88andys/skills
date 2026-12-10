@@ -70,7 +70,7 @@
             "timeout": 45
           }
         ],
-        "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit"
+        "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit|Agent"
       }
     ],
     "PostToolUse": [
