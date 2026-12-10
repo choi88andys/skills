@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 (2026-12-10)
+
+- Add `unbacked-claims`: at the end of a turn, a reply that says CI or tests passed, or promises later work, with nothing in the turn behind it (a CI query, a test run, an issue or a scheduled task) is recorded. A project starts in observe mode, which never blocks; `catalog enforce unbacked-claims --consent` sends such a turn back with the reason, at most twice, and `catalog observe` returns to recording. The test claim only ever records. A repository adds its own claims, such as a denied capability and the probe that settles it, in `.claude/capabilities.json`. Claude Code and Codex both run it.
+- `catalog list` shows the piece's mode and what it recorded, and `review-block` accepts its blocks.
+
 ## 0.2.2 (2026-12-09)
 
 - Keep the review skill under the default `skills/review/` folder and drop the explicit skills path for Claude Code. A plugin loaded through a symlinked local marketplace refused that path ("Path escapes plugin directory") and loaded no skill.

@@ -17,6 +17,7 @@ Restart Claude Code, then enter `/harness-trials:review` and ask “Which pieces
 
 - Protect work before a risky command or push, keep protected branches and their primary checkout intact, or require a successful test result after changes.
 - Receive a notice when loaded instructions change, save decisions through compaction, try answer-first replies, review a commit or investigate a bug.
+- Catch a reply that says CI or tests passed, or promises later work, when nothing in the turn backs it. It records only, until you turn blocking on after reading what it recorded.
 - Check project instructions for stale paths, duplicate rules, formatting and other mechanically detectable problems. Inspect the file and line for each match before deciding what to edit. With `rule-references` on, a path or relative link in the instructions that the current change broke stops the end of the turn; one already broken on the default branch does not.
 
 Protective checks cover recognized Claude tool calls and Git objects within the local scan budget. An opaque command or oversized transfer may require separate inspection. The audit shows which decisions you have reviewed. Advisory trials compare session outcomes such as requests for clarification. One catalog trial can run at a time in a project. Computed checks can run together.

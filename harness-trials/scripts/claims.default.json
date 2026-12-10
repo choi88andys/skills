@@ -1,0 +1,28 @@
+[
+  {
+    "name": "assert-tests-passed",
+    "mode": "assertion",
+    "claim_re": "(테스트|스위트|(^|[^a-z])tests?([^a-z]|$)|(^|[^a-z])suite([^a-z]|$)).{0,30}(통과했|통과합니다|통과입니다|통과됐|모두 통과|전부 통과|다 통과|초록|그린)|(all |every )?tests? (all )?(passed|pass([^a-z]|$)|are green|were green)|test suite (passed|is green)|[0-9]+ ?/ ?[0-9]+ ?(개 )?(통과|passed|pass([^a-z]|$))|[0-9]+ (passed|passing)[,.]? 0 (failed|failing)",
+    "exclude_re": "['\"`][^'\"`]{0,40}(테스트|test)[^'\"`]{0,30}(통과|passed)[^'\"`]{0,20}['\"`]|(주장|claim|패턴|pattern|정규식|regex|엔트리|entry|게이트|gate).{0,40}(테스트|test).{0,30}(통과|passed)",
+    "enforce": false,
+    "evidence_re": "flutter test|dart test|dart analyze|npm (run )?test|yarn test|pnpm test|bun test|deno test|pytest|python3? -m (pytest|unittest)|unittest|tox|nox|go test|cargo test|bats|jest|vitest|mocha|rspec|phpunit|dotnet test|ctest|xcodebuild|swift test|make test|\\.test\\.sh|gradlew.*test|mvn.*test|gh pr checks|gh run (list|view|watch)|gh api [^ ]*(check-runs|actions)",
+    "message": "No command in this turn ran a test runner, so the result is reported from expectation rather than from an exit code."
+  },
+  {
+    "name": "assert-ci-green",
+    "mode": "assertion",
+    "claim_re": "((^|[^a-z])ci([^a-z]|$)|(^|[^a-z])actions([^a-z]|$)|(^|[^a-z])workflow|워크플로우?|파이프라인|(^|[^a-z])pipeline).{0,30}(통과했|통과합니다|성공했|성공합니다|그린|초록|green|passed|succeed(ed)?|is passing)|(빌드|(^|[^a-z])build([^a-z]|$)).{0,20}(성공했|통과했|green)",
+    "exclude_re": "['\"`][^'\"`]{0,40}(ci|actions|workflow|워크플로우)[^'\"`]{0,30}(green|초록|통과|passed)[^'\"`]{0,20}['\"`]|(주장|claim|패턴|pattern|정규식|regex|엔트리|entry|게이트|gate).{0,40}(ci|actions|workflow).{0,30}(green|초록|통과|passed)|assert-ci-green",
+    "evidence_re": "gh run (list|view|watch)|gh pr checks|gh workflow (list|view|run)|gh api [^ ]*(check-runs|actions)|glab ci (status|view|list|get)|(^|[^a-z])act ",
+    "message": "CI state is remote: nothing local shows it, and it can change after it was last seen. Check it (for example `gh pr checks` or `gh run list`) and report what came back, or name the run and when it was seen."
+  },
+  {
+    "name": "defer-unhomed",
+    "mode": "assertion",
+    "claim_re": "(다음에|나중에|추후|이후에|다음 ?(라운드|주|번|세션|사이클)|후속(으로| 작업)?|next time|next round|follow.?up|for later|down the road).{0,40}(하겠|처리하겠|다루겠|진행하겠|보겠|정리하겠|올려두겠|넣겠|만들겠|추가하겠|고치겠|남겨두겠|검토하겠|will (do|handle|fix|add|revisit|look)|should (be )?(done|handled|revisited))|(i'll|i will|we'll|we will|i'm going to|i am going to|let me) (do|handle|fix|add|revisit|look at|look into|follow up on|pick up|address|cover|clean up|finish)[^.\\n]{0,60}(next time|later|in a follow.?up|next (round|session|pass|week)|down the road)",
+    "exclude_re": "['\"`][^'\"`]{0,60}(다음에|나중에|추후|follow.?up)[^'\"`]{0,40}['\"`]|(규칙|rule|claude\\.md|엔트리|entry|패턴|pattern|게이트|gate).{0,60}(다음에|나중에|추후|follow.?up)",
+    "evidence_re": "gh issue create|glab issue create",
+    "evidence_tools_re": "CronCreate|ScheduleWakeup",
+    "message": "The reply promises later work, and nothing in this turn gave that promise a place that brings it back: an issue in the project tracker, or a scheduled task with its date. Create one, or drop the promise and say plainly that it is not tracked."
+  }
+]

@@ -318,7 +318,7 @@ def execute(args, db):
                     {"metric": row["piece"], "blocks": row["blocks"], "reviewed": row["reviewed"],
                      "wrong": row["wrong"]} for row in db.execute("""SELECT piece,count(*) AS blocks,
                      count(wrong) AS reviewed,coalesce(sum(wrong),0) AS wrong FROM catalog_events
-                     WHERE event='block' GROUP BY piece""") if row["piece"] in catalog.ENTRIES]
+                     WHERE event='block' OR event LIKE 'block:%' GROUP BY piece""") if row["piece"] in catalog.ENTRIES]
     elif args.action == "inventory":
         return [{"event": event, "command": h["command"]} for event, h in inventory(json.loads(args.settings.read_text()))]
     elif args.action == "pending":
