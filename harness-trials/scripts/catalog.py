@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import basic_rules
+import claims
 import environment
 import protection
 import workflows
@@ -54,8 +55,13 @@ PIECES = (
           "Score the staged diff and review changes that meet the risk criteria.", ""),
     Entry("investigation", "skill", "verification", "handbacks", "debugging",
           "Test a root-cause hypothesis before editing and verify the original symptom.", workflows.INVESTIGATION),
+    Entry("unbacked-claims", "hook", "verification", "safety", "install",
+          "At the end of a turn, find a reply that says tests or CI passed, or promises later work, with "
+          "nothing in the turn behind it. It only records until you turn blocking on.", ""),
     ANSWER,
 )
+# Pieces with an observe mode (record only, the default) and a block mode the user turns on.
+MODAL = ("unbacked-claims",)
 BASIC = tuple(Entry(key, "check", "basic rules", "computed", key,
                     "Count matching locations in project files.", instruction)
               for key, instruction in basic_rules.RULES.items())
@@ -69,6 +75,8 @@ CREATE TABLE IF NOT EXISTS catalog_choices (
     project TEXT, piece TEXT, enabled INTEGER NOT NULL, trial TEXT, PRIMARY KEY(project,piece));
 CREATE TABLE IF NOT EXISTS catalog_offers (
     project TEXT, piece TEXT, offered REAL, session TEXT, PRIMARY KEY(project,piece));
+CREATE TABLE IF NOT EXISTS catalog_modes (
+    project TEXT, piece TEXT, mode TEXT NOT NULL, PRIMARY KEY(project,piece));
 CREATE TABLE IF NOT EXISTS catalog_events (
     id INTEGER PRIMARY KEY, project TEXT, piece TEXT, event TEXT, instant REAL, wrong INTEGER);
 CREATE INDEX IF NOT EXISTS catalog_event_scope ON catalog_events(project,piece,event);
@@ -95,12 +103,20 @@ def record(db, scope, piece, event):
 def describe(db, scope):
     states = {r["piece"]: r for r in db.execute("""SELECT c.piece,c.enabled,t.state,t.choice
                   FROM catalog_choices c LEFT JOIN trials t ON t.piece=c.trial WHERE project=?""", (scope,))}
+    modes = {r["piece"]: r["mode"] for r in db.execute("SELECT piece,mode FROM catalog_modes WHERE project=?", (scope,))}
     result = []
     for entry in ENTRIES.values():
         row = states.get(entry.id)
         enabled = bool(row and row["enabled"] and (row["choice"] == "keep" or
                        row["state"] not in ("worse", "no effect", "restored")))
-        result.append({**asdict(entry), "enabled": enabled, "always_loaded_tokens": 0})
+        item = {**asdict(entry), "enabled": enabled, "always_loaded_tokens": 0}
+        if entry.id in MODAL:
+            # What the check recorded here, so a user can judge the observe records before blocking.
+            item["mode"] = modes.get(entry.id, "observe")
+            item["recorded"] = {r["event"]: r["n"] for r in db.execute(
+                "SELECT event, count(*) AS n FROM catalog_events WHERE project=? AND piece=? GROUP BY event",
+                (scope, entry.id))}
+        result.append(item)
     return result
 
 
@@ -142,6 +158,9 @@ def configure(db, scope, piece, enabled):
     elif trial and not enabled:
         db.execute("UPDATE trials SET state='restored',choice='remove',announced=1 WHERE piece=?", (trial,))
     db.execute("INSERT OR REPLACE INTO catalog_choices VALUES(?,?,?,?)", (scope, piece, enabled, trial))
+    if not enabled:
+        # Consent to block was given for the records seen then; a later enable starts in observe.
+        db.execute("DELETE FROM catalog_modes WHERE project=? AND piece=?", (scope, piece))
     record(db, scope, piece, "enabled" if enabled else "disabled")
     if enabled and piece in basic_rules.RULES:
         db.execute("DELETE FROM catalog_checks WHERE project=? AND piece=?", (scope, piece))
@@ -304,6 +323,17 @@ def dispatch(db, event, skip=()):
                 record(db, scope, piece, "block")
                 return {"decision": "block", "reason": value}
             continue
+        if piece == "unbacked-claims" and name == "Stop":
+            mode = db.execute("SELECT mode FROM catalog_modes WHERE project=? AND piece=?", (scope, piece)).fetchone()
+            try:
+                events, reason = claims.at_stop(db, scope, sid, event, blocking=bool(mode and mode[0] == "block"))
+            except (OSError, ValueError, re.error):
+                continue  # an unreadable turn must not trap it, nor stop the other pieces' answers
+            for one in events:
+                record(db, scope, piece, one)
+            if reason:
+                return {"decision": "block", "reason": reason}
+            continue
         if piece == "rule-references" and name in ("UserPromptSubmit", "Stop"):
             reason = references_at_stop(db, scope, sid, name)
             if reason:
@@ -344,7 +374,8 @@ def dispatch(db, event, skip=()):
 
 def command(parser):
     cat = parser.add_parser("catalog")
-    cat.add_argument("operation", choices=("list", "enable", "disable", "audit", "review-block", "keep", "check", "compare", "run", "checkpoint"))
+    cat.add_argument("operation", choices=("list", "enable", "disable", "enforce", "observe", "audit", "review-block", "keep", "check",
+                                              "compare", "run", "checkpoint"))
     cat.add_argument("piece", nargs="?", choices=ENTRIES)
     cat.add_argument("--project", default=".")
     cat.add_argument("--consent", action="store_true")
@@ -394,9 +425,20 @@ def execute(db, args):
                       WHERE project=? ORDER BY id DESC LIMIT 100""", (scope,))]
     if not args.piece:
         raise ValueError("Name a catalog entry")
+    if args.operation in ("enforce", "observe"):
+        if args.piece not in MODAL:
+            raise ValueError("Only " + ", ".join(MODAL) + " has an observe and a block mode")
+        if args.operation == "enforce" and not args.consent:
+            raise ValueError("Explicit consent is required to turn blocking on")
+        if args.operation == "enforce":
+            db.execute("INSERT OR REPLACE INTO catalog_modes VALUES(?,?,?)", (scope, args.piece, "block"))
+        else:
+            db.execute("DELETE FROM catalog_modes WHERE project=? AND piece=?", (scope, args.piece))
+        record(db, scope, args.piece, args.operation)
+        return {"piece": args.piece, "operation": args.operation}
     if args.operation == "review-block":
         if not args.judgment or not db.execute("""UPDATE catalog_events SET wrong=?
-                WHERE project=? AND piece=? AND id=? AND event='block'""",
+                WHERE project=? AND piece=? AND id=? AND (event='block' OR event LIKE 'block:%')""",
                 (args.judgment == "wrong", scope, args.piece, args.block)).rowcount:
             raise ValueError("Select a recorded block and a judgment")
     elif args.operation == "keep":
