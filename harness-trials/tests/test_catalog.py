@@ -24,6 +24,7 @@ class CatalogTest(unittest.TestCase):
         with trials.database() as db:
             self.assertIsNone(catalog.dispatch(db, self.event))
             db.execute("INSERT INTO snapshots VALUES('2026-01-01',?)", (json.dumps({"reasks": 3}),))
+            db.execute("INSERT INTO metadata VALUES('welcomed', 1)")
             with patch.dict(catalog.ENTRIES, {catalog.ANSWER.id: catalog.ANSWER}, clear=True):
                 offered = catalog.offer(db, self.scope, "one")["systemMessage"]
             # The offer says what changes for the person, not how the piece works.
@@ -48,6 +49,7 @@ class CatalogTest(unittest.TestCase):
         import io
         import time
         with trials.database() as db, patch.object(app, "CLAUDE", self.root):
+            db.execute("INSERT INTO metadata VALUES('welcomed', 1)")
             for piece in ("answer-first", "investigation"):
                 db.execute("INSERT INTO catalog_offers VALUES(?,?,?,?)", (self.scope, piece, time.time(), "one"))
             db.commit()

@@ -1,6 +1,6 @@
 # Harness Trials without writing code
 
-This page is for people who use Claude Code but do not write code. You do not need a terminal: everything below happens in the Claude Code window, in your own words.
+This page is for people who use Claude Code or Codex in a terminal but do not write code, for example to sort spreadsheets exported from accounting software or to draft documents. Everything after the install happens in your own words. A Korean version is in [GUIDE.ko.md](GUIDE.ko.md).
 
 ## What it does for you
 
@@ -12,9 +12,18 @@ Harness Trials adds small helpers, called pieces, to Claude Code. Each piece cha
 
 Nothing turns on without your yes. Some pieces are then tried on your own sessions and stay only if they help you.
 
+The first time you start Claude Code or Codex in a folder without Git, one message welcomes you and asks whether to turn on the basic settings together:
+
+- **file-history**: before each message, files that changed in the folder are kept on this computer for 30 days, so you can ask Claude to put back a file it changed.
+- **send-guard**: a chat message, mail, comment or invitation other people receive is sent only when your latest message says to send it.
+- **dangerous-command**: a command that would delete work beyond recovery, or send files off the computer, is stopped.
+- **personal-id**: Claude does not open a file with resident registration or card numbers as it is, and works with the numbers masked.
+- **spreadsheet-check**, when the folder holds Excel or CSV files: after Claude changes one, it checks for missing rows, lost leading zeros and text Excel would show broken.
+- **reply-language**, when you write Korean, Japanese or Chinese: Claude replies and writes your documents in that language.
+
 ## Install
 
-You need a Mac or a Linux computer with Python 3.9 or later. If you are not sure, ask Claude: "Do I have Python 3.9 or later?"
+You need Python 3.9 or later. On a Mac, type `python3 --version` in Terminal to check. On Windows, install Python from python.org with "Add python.exe to PATH" ticked, and install [Git for Windows](https://git-scm.com/downloads/win) with its default choices: Claude Code then runs this plugin's hooks in Git Bash, where `python3` is often a Microsoft Store shortcut that does nothing, so the plugin finds `py` or `python` itself.
 
 In Claude Code, type these two lines, one at a time:
 
@@ -23,7 +32,14 @@ In Claude Code, type these two lines, one at a time:
 /plugin install harness-trials@skills
 ```
 
-Then close Claude Code and open it again.
+In a terminal, for Codex:
+
+```text
+codex plugin marketplace add choi88andys/skills
+codex plugin add harness-trials@skills
+```
+
+Then close Claude Code or Codex and open it again in the folder you work in. Start in a folder that holds only the files for the task, not your whole home folder. Codex asks whether to trust the plugin's hooks; they run only after you allow them. Codex on Windows is not supported yet: its hooks run in PowerShell with known open problems.
 
 ## Talk to it in your own words
 
@@ -33,12 +49,13 @@ Ask Claude, in any language:
 - "Which pieces would help in this project?"
 - "Turn on answer-first." or "Turn off answer-first."
 - "What did my trials find?"
+- "Put back the files you just changed." (with file-history on). If one of them is open in Excel, nothing changes until you close it. Asking again does not bring the changes back; say "one more step back" to go further.
 
 Claude runs the commands for you. If an answer has words you do not know, ask "Say that without technical terms."
 
 ## When Claude offers a piece
 
-Now and then, at the start of a session, one line asks whether to turn a piece on. It says what would change for you. At most two offers come in a week.
+Now and then, at the start of a session, one line asks whether to turn a piece on. It says what would change for you, in Korean if you write Korean. At most two offers come in a week; the basic settings above count as one.
 
 - Reply `yes` (`네`, `예` and `응` work too) to turn it on in this project.
 - Any other reply leaves it off. It is not offered again, but you can still ask for it by name.
@@ -47,6 +64,7 @@ A choice belongs to one project folder on this computer.
 
 ## Pieces that help without code
 
+- **plain-words**: Claude explains without commands or technical terms, and mentions a feature when it would help you. It is tried before it stays.
 - **answer-first**: Claude leads with the answer in one plain sentence.
 - **compaction-checkpoint**: your decisions survive when a long conversation is shortened.
 - **instruction-change**: Claude is told when its instruction files changed, so it does not keep following old rules.
@@ -68,12 +86,12 @@ A clear result can come sooner. You can keep or remove any piece at any time: ju
 
 ## What stays on your computer
 
-This plugin never sends your conversations anywhere. It reads them on this computer and keeps what it needs there, mostly counts such as how often you asked again; the checkpoint piece also keeps a short note from the session. It can show a card of numbers. Sharing that card, and with whom, is your choice.
+This plugin never sends your conversations anywhere. It reads them on this computer and keeps what it needs there, mostly counts such as how often you asked again; the checkpoint piece also keeps a short note from the session, and file-history keeps copies of your folder's files for 30 days in the plugin's own folder on this computer. It can show a card of numbers. Sharing that card, and with whom, is your choice.
 
 ## Stop or remove
 
 - To stop one piece, say "Turn off" and its name.
-- To remove the plugin, type `/plugin uninstall harness-trials@skills`. If you ever let it try one of your own hooks, first ask Claude to put that hook back.
+- To remove the plugin, type `/plugin uninstall harness-trials@skills` in Claude Code, or `codex plugin remove harness-trials@skills` in a terminal for Codex. If you ever let it try one of your own hooks, first ask Claude to put that hook back.
 
 ## Words you may see
 

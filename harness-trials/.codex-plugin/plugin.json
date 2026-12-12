@@ -1,6 +1,6 @@
 {
   "name": "harness-trials",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Choose project protections and workflow rules for Claude Code and Codex, and measure optional Claude Code hooks with local trials. Review results in either agent.",
   "skills": [
     "./skills/review"
@@ -17,7 +17,7 @@
           "hooks": [
             {
               "type": "command",
-              "command": "if [ -f \"${PLUGIN_ROOT}/scripts/app.py\" ]; then exec python3 -B \"${PLUGIN_ROOT}/scripts/app.py\" hook background --agent codex; fi; cat >/dev/null; exit 0"
+              "command": "if [ -f \"${PLUGIN_ROOT}/scripts/app.py\" ]; then exec python3 -B \"${PLUGIN_ROOT}/scripts/app.py\" hook start --agent codex; fi; cat >/dev/null; exit 0"
             }
           ]
         }
@@ -34,7 +34,7 @@
       ],
       "PreToolUse": [
         {
-          "matcher": "^(Bash|apply_patch)$",
+          "matcher": "^(Bash|apply_patch|mcp__.*)$",
           "hooks": [
             {
               "type": "command",
