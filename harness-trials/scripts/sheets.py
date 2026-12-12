@@ -233,7 +233,7 @@ def summary_of(data, name):
         return None
     try:
         return _xlsx(io.BytesIO(data)) if suffix in (".xlsx", ".xlsm") else _csv(data, Path(name).name)
-    except (OSError, zipfile.BadZipFile, ElementTree.ParseError, csv.Error, ValueError, KeyError, IndexError):
+    except Exception:   # a damaged or encrypted workbook raises zlib.error, EOFError or RuntimeError too
         return None
 
 
@@ -272,8 +272,8 @@ def findings(label, after, before=None):
             result.append(("columns", f"The columns of {where} changed ({change}). An upload template "
                            "accepts only its own columns in its own order."))
         if sheet["rows"] < old["rows"]:
-            result.append(("rows", f"{where} has {sheet['rows']} data rows, {old['rows'] - sheet['rows']} fewer "
-                           f"than before ({old['rows']})."))
+            rows = f"{sheet['rows']} data row" + ("" if sheet["rows"] == 1 else "s")
+            result.append(("rows", f"{where} has {rows}, {old['rows'] - sheet['rows']} fewer than before ({old['rows']})."))
         for name, column in old["columns"].items():
             now = sheet["columns"].get(name)
             if column["zeros"] and now is not None and not now["zeros"]:

@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import time
@@ -177,6 +178,45 @@ def project(path):
     if not folder.is_dir():
         raise ValueError("Select a project directory")
     return str(next((p for p in (folder, *folder.parents) if (p / ".git").exists()), folder))
+
+
+def scope_for(db, folder):
+    """The project a folder belongs to: its Git root, else the nearest folder at or above it where
+    a piece is on, else the folder itself. A session that moves into a subfolder, and a file
+    edited there, keep the choices made for the folder the person said yes in. The home folder
+    and a drive root never claim the folders below them: a yes given there would otherwise stop
+    every folder below from being copied whole. A folder renamed or removed during the session
+    resolves to its nearest existing parent, so a protection still decides."""
+    raw = Path(folder).expanduser()
+    for given in dict.fromkeys((raw, Path(os.path.realpath(raw)))):
+        # A folder renamed or removed during the session: the choices made for it still hold.
+        candidate = given
+        while not candidate.exists() and candidate != candidate.parent:
+            if db.execute("SELECT 1 FROM catalog_choices WHERE project=? AND enabled=1 LIMIT 1",
+                          (str(candidate),)).fetchone():
+                return str(candidate)
+            candidate = candidate.parent
+    path = raw
+    while not path.is_dir() and path != path.parent:
+        path = path.parent
+    root = project(path)
+    if (Path(root) / ".git").exists():
+        return root
+    for candidate in (Path(root), *Path(root).parents):
+        if candidate != Path(root) and history.skipped(candidate):
+            break
+        if db.execute("SELECT 1 FROM catalog_choices WHERE project=? AND enabled=1 LIMIT 1",
+                      (str(candidate),)).fetchone():
+            return str(candidate)
+    return root
+
+
+def quietly(action, *args):
+    """Run a side effect whose failure must not cost the hook its other answers."""
+    try:
+        return action(*args)
+    except (OSError, ValueError, sqlite3.Error):
+        return None
 
 
 def record(db, scope, piece, event):
@@ -400,10 +440,12 @@ def history_hint(scope):
     run = f'"{Path(sys.executable).as_posix()}" -X utf8 -B "{APP}" history'
     where = f'--project "{Path(scope).as_posix()}"'
     return (f"file-history keeps earlier versions of the files in this folder. To put every file back as it was "
-            f"before your last turn, run: {run} undo {where} (add --steps 2 to go two prompts back). To list kept "
-            f"versions: {run} list {where} [--file PATH]. To restore one: {run} restore VERSION {where}. A restore "
-            "keeps the current content first, so it can be undone too. Tell the user in plain words which files "
-            "you restored.")
+            f"before the last turn that changed them, run: {run} undo {where}. To see the latest turns and the "
+            f"files each changed: {run} changes {where}; to undo the turn N changes back, add --steps N. To list kept "
+            f"versions: {run} list {where} [--file PATH]. To restore one: {run} restore VERSION {where}. Each keeps "
+            "the current content first, so it can be undone too, and asking again changes nothing more. Tell the user "
+            "in plain words which files you restored, and name any file it left as unknown."
+            + (" In PowerShell, start the command with & ." if os.name == "nt" else ""))
 
 
 def language_hint(typed):
@@ -429,38 +471,43 @@ def _sheet_files(scope):
 
 def sheet_check(db, scope, sid, event):
     """Facts about the spreadsheets one tool call changed, against their content when the prompt
-    arrived (kept by file-history when it is on), as one hint; None when none changed."""
+    arrived when file-history copied the folder at that prompt, as one hint; None when none
+    changed. Files are parsed before anything is written, so no write lock waits on a parse."""
     tool = event.get("tool_name")
     data = event.get("tool_input") or {}
-    targets = []
+    targets, baseline_now = [], None
     if tool in protection.EDIT_TOOLS:
         path = data.get("file_path") or data.get("notebook_path")
         if path and Path(path).suffix.lower() in sheets.SUFFIXES:
             targets.append(Path(event.get("cwd") or scope) / path)
     elif tool == "Bash":
-        # No baseline: this session's folder was too large to scan within budget, so skip the walk.
+        # No baseline: the folder proved too large to scan within budget, so skip the walk.
         baseline = workflows.get(db, scope, sid, "sheet-baseline")
         if baseline is None:
             return None
-        now = _sheet_files(scope)
-        if now is None:
-            workflows.put(db, scope, sid, "sheet-baseline", None)
-            return None
-        workflows.put(db, scope, sid, "sheet-baseline", now)
-        targets = [Path(scope) / rel for rel in sorted(r for r, mark in now.items() if baseline.get(r) != mark)[:5]]
-    lines = []
+        baseline_now = _sheet_files(scope)
+        if baseline_now is not None:
+            targets = [Path(scope) / rel for rel in
+                       sorted(r for r, mark in baseline_now.items() if baseline.get(r) != mark)[:5]]
+    mark = workflows.get(db, scope, sid, "history-mark")
+    if mark is not None and mark != history.latest_mark(db, scope):
+        mark = None   # another prompt's copy, or file-history did not copy the folder at this one
+    lines, kinds = [], []
     for target in targets:
         after = sheets.summary(target)
         if after is None:
             continue
         relative = _relative(scope, target)
-        kept = history.before_turn(db, scope, relative)
+        kept = history.at_mark(db, scope, relative, mark) if mark is not None else None
         before = sheets.summary_of(kept, relative) if kept is not None else None
         lines.append("- " + relative + ": " + " | ".join(sheets.totals(after, before)))
         found = sheets.findings(relative, after, before)
         lines += ["  - " + sentence for _, sentence in found]
-        for kind, _ in found or [("checked", "")]:
-            record(db, scope, "spreadsheet-check", kind if kind == "checked" else "found:" + kind)
+        kinds += ["found:" + kind for kind, _ in found] or ["checked"]
+    if tool == "Bash":
+        workflows.put(db, scope, sid, "sheet-baseline", baseline_now)
+    for kind in kinds:
+        record(db, scope, "spreadsheet-check", kind)
     if not lines:
         return None
     return ("Spreadsheet check after this step (before = when the user's latest message arrived):\n" + "\n".join(lines) +
@@ -468,16 +515,21 @@ def sheet_check(db, scope, sid, event):
 
 
 def id_check(event):
-    """A denial reason when a tool would show Claude a file holding resident registration or card numbers."""
+    """A denial reason when a tool would show Claude a file holding resident registration or card
+    numbers: the Read tool, a printing command in Bash, or a Grep that prints matching lines."""
     tool = event.get("tool_name")
     data = event.get("tool_input") or {}
-    cwd = event.get("cwd") or "."
+    cwd = Path(event.get("cwd") or ".")
     if tool == "Read" and data.get("file_path"):
-        files = [Path(cwd) / data["file_path"]]
+        files = [cwd / data["file_path"]]
     elif tool == "Bash":
         files = privacy.shown_files(data.get("command") or "", cwd)
+    elif tool == "Grep" and (data.get("output_mode") or "files_with_matches") == "content":
+        files = privacy.files_under(cwd / (data.get("path") or "."), data.get("glob"))
     else:
         return None
+    if files is None:
+        return privacy.TOO_MANY
     for path in files:
         counts = privacy.in_file(path)
         if privacy.total(counts):
@@ -516,54 +568,36 @@ def references_at_stop(db, scope, sid, name):
 
 
 def dispatch(db, event, skip=()):
-    """The enabled pieces' answer to one hook event. `skip` names pieces an agent cannot run."""
+    """The enabled pieces' answer to one hook event. `skip` names pieces an agent cannot run.
+    A protection's denial is decided before any side effect, and a failing side effect never costs
+    a denial or another piece's hint."""
     name = event.get("hook_event_name")
     sid = event.get("session_id")
     if not sid:
         return
-    scope = project(event.get("cwd") or Path.cwd())
-    if name == "PreToolUse" and event.get("tool_name") in protection.EDIT_TOOLS:
+    scope = scope_for(db, event.get("cwd") or Path.cwd())
+    tool = event.get("tool_name")
+    if name == "PreToolUse" and tool in protection.EDIT_TOOLS:
         tool_input = event.get("tool_input") or {}
         path = tool_input.get("file_path") or tool_input.get("notebook_path")
         if path:
             target = (Path(event["cwd"]) / path).resolve()
-            scope = project(next(p for p in target.parents if p.is_dir()))
-    operational_signals(db, scope, event)
+            scope = scope_for(db, next(p for p in target.parents if p.is_dir()))
+    quietly(operational_signals, db, scope, event)
     enabled = {r[0] for r in db.execute("SELECT piece FROM catalog_choices WHERE project=? AND enabled=1", (scope,))}
-    tool = event.get("tool_name")
+    active = [p for p in sorted(enabled) if p in ENTRIES and p not in skip]
+    if name == "PreToolUse":
+        return _before_tool(db, scope, sid, event, active)
     hints = []
-    for piece in sorted(enabled):
-        if piece not in ENTRIES or piece in skip:
-            continue
+    if name == "UserPromptSubmit" and "send-guard" in active:
+        # First: a later piece's failure must not leave the previous prompt's send approval standing.
+        # Each write is committed at once: a later error rolls back the hook's open transaction.
+        workflows.put(db, scope, sid, "send-allowed", False)
+        db.commit()
+        outbound.remember(db, scope, sid, event)
+        db.commit()
+    for piece in active:
         entry = ENTRIES[piece]
-        if name == "PreToolUse":
-            reason = None
-            if tool == "Agent" and piece == "subagent-questions":
-                result = subagents.escape_sentence(event)
-                if result:
-                    record(db, scope, piece, "appended")
-                    return result   # no other piece judges an Agent call
-                continue
-            if tool == "Bash" and piece in ("secret-before-push", "dangerous-command", "main-checkout"):
-                reason = protection.bash_check(piece, event)
-            if tool == "Bash" and piece == "subagent-readonly":
-                reason = subagents.persist_check(event)
-            if tool in protection.EDIT_TOOLS and piece == "protected-write":
-                reason = protection.protected_write(event, scope)
-            if tool in protection.EDIT_TOOLS and piece == "file-history":
-                data = event.get("tool_input") or {}
-                target = data.get("file_path") or data.get("notebook_path")
-                if target and history.keep_target(db, scope, Path(event.get("cwd") or scope) / target):
-                    record(db, scope, piece, "kept")
-            if piece == "personal-id":
-                reason = id_check(event)
-            if piece == "send-guard":
-                reason = outbound.check(db, scope, sid, tool)
-            if reason:
-                record(db, scope, piece, "block")
-                return {"hookSpecificOutput": {"hookEventName": name, "permissionDecision": "deny",
-                                               "permissionDecisionReason": reason}}
-            continue
         if piece == "test-outcomes":
             value = workflows.verify(db, scope, sid, event)
             if value in ("passed", "failed", "exhausted"):
@@ -609,20 +643,22 @@ def dispatch(db, event, skip=()):
             counts = privacy.count(privacy.output_text(event)[:2_000_000])
             if privacy.total(counts):
                 hints.append(privacy.SHOWN_HINT.format(what=privacy.described(counts)))
-                record(db, scope, piece, "shown")
+                quietly(record, db, scope, piece, "shown")
         if name == "PostToolUse" and piece == "spreadsheet-check":
-            hint = sheet_check(db, scope, sid, event)
+            hint = quietly(sheet_check, db, scope, sid, event)
             if hint:
                 hints.append(hint)
         if name == "UserPromptSubmit":
             prompt = event.get("prompt") or ""
             if piece == "file-history":
-                if history.sync(db, scope):
-                    record(db, scope, piece, "kept")
+                saved = quietly(history.sync, db, scope, "prompt", True, sid)
+                # The spreadsheet check compares with this prompt's copy, and only with it.
+                quietly(workflows.put, db, scope, sid, "history-mark",
+                        history.latest_mark(db, scope) if saved is not None else None)
+                if saved:
+                    quietly(record, db, scope, piece, "kept")
                 if UNDO.search(prompt):
                     hints.append(history_hint(scope))
-            if piece == "send-guard":
-                outbound.remember(db, scope, sid, event)
             if piece == "spreadsheet-check":
                 # One scan per prompt; a folder that once proved too large stays unscanned this session.
                 if not workflows.get(db, scope, sid, "sheet-too-large"):
@@ -652,6 +688,44 @@ def dispatch(db, event, skip=()):
         return {"hookSpecificOutput": {"hookEventName": name, "additionalContext": "\n".join(hints)}}
 
 
+def _before_tool(db, scope, sid, event, active):
+    """PreToolUse: every protection decides first and the first denial returns, its record written
+    when the database allows; file-history copies an edit target only for a call that goes ahead."""
+    tool = event.get("tool_name")
+    for piece in active:
+        reason = None
+        if tool == "Agent" and piece == "subagent-questions":
+            result = subagents.escape_sentence(event)
+            if result:
+                quietly(record, db, scope, piece, "appended")
+                return result   # no other piece judges an Agent call
+            continue
+        if tool == "Bash" and piece in ("secret-before-push", "dangerous-command", "main-checkout"):
+            reason = protection.bash_check(piece, event)
+        if tool == "Bash" and piece == "subagent-readonly":
+            reason = subagents.persist_check(event)
+        if tool in protection.EDIT_TOOLS and piece == "protected-write":
+            reason = protection.protected_write(event, scope)
+        if piece == "personal-id":
+            try:
+                reason = id_check(event)
+            except Exception:   # a check that cannot read the call holds it, as the other protections do
+                reason = privacy.UNCHECKED
+        if piece == "send-guard":
+            reason = outbound.check(db, scope, sid, tool)
+        if reason:
+            db.execute("PRAGMA busy_timeout = 1000")   # the denial must not wait long on its record
+            quietly(record, db, scope, piece, "block")
+            return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                           "permissionDecisionReason": reason}}
+    if tool in protection.EDIT_TOOLS and "file-history" in active:
+        data = event.get("tool_input") or {}
+        target = data.get("file_path") or data.get("notebook_path")
+        if target and quietly(history.keep_target, db, scope, Path(event.get("cwd") or scope) / target):
+            quietly(record, db, scope, "file-history", "kept")
+    return None
+
+
 def command(parser):
     cat = parser.add_parser("catalog")
     cat.add_argument("operation", choices=("list", "enable", "disable", "enforce", "observe", "audit", "review-block", "keep", "check",
@@ -669,7 +743,7 @@ def command(parser):
 
 
 def execute(db, args):
-    scope = project(args.project)
+    scope = scope_for(db, args.project)
     if args.operation == "list":
         return describe(db, scope)
     if args.operation == "check":

@@ -183,7 +183,7 @@ def patch_files(event):
 
 def answered(db, event):
     """A reply to the session's offer; turning file-history on starts the folder's first copy."""
-    scope = catalog.project(event.get("cwd") or Path.cwd())
+    scope = catalog.scope_for(db, event.get("cwd") or Path.cwd())
     result = catalog.answer(db, scope, event.get("session_id"), event.get("prompt") or "")
     if result and "file-history" in result.get("hookSpecificOutput", {}).get("additionalContext", ""):
         db.commit()
@@ -204,7 +204,7 @@ def codex_start(db, event):
     session = event.get("session_id")
     db.execute("UPDATE catalog_offers SET session=NULL WHERE session=?", (session,))
     db.commit()
-    return notice(db) or catalog.offer(db, catalog.project(event.get("cwd") or Path.cwd()), session, agent="codex")
+    return notice(db) or catalog.offer(db, catalog.scope_for(db, event.get("cwd") or Path.cwd()), session, agent="codex")
 
 
 def codex_catalog(db, event):
@@ -221,7 +221,7 @@ def codex_catalog(db, event):
     events = list(patch_files(event)) if event.get("tool_name") == "apply_patch" else [event]
     if event.get("tool_name") == "apply_patch" and not events and event.get("session_id"):
         # A patch whose files cannot be read cannot be judged; with a write protection on, hold it.
-        scope = catalog.project(event.get("cwd") or Path.cwd())
+        scope = catalog.scope_for(db, event.get("cwd") or Path.cwd())
         if db.execute("SELECT 1 FROM catalog_choices WHERE project=? AND piece='protected-write' AND enabled=1",
                       (scope,)).fetchone():
             return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
@@ -268,7 +268,7 @@ def cli():
     hook.add_argument("event", choices=("start", "reply", "background", "end", "permission", "catalog"))
     hook.add_argument("--agent", choices=("claude", "codex"), default="claude")
     kept = sub.add_parser("history", help="Earlier versions that file-history kept in a folder")
-    kept.add_argument("operation", choices=("list", "undo", "restore", "status", "sync"))
+    kept.add_argument("operation", choices=("list", "changes", "undo", "restore", "status", "sync"))
     kept.add_argument("version", nargs="?", type=int)
     kept.add_argument("--project", default=".")
     kept.add_argument("--file")
@@ -335,7 +335,7 @@ def execute(args, db):
             db.execute("UPDATE proposals SET offered_to=NULL WHERE offered_to=?", (session,))
             db.commit()
             return (notice(db) or proposal(db, session) or
-                    catalog.offer(db, catalog.project(event.get("cwd") or Path.cwd()), event.get("session_id"),
+                    catalog.offer(db, catalog.scope_for(db, event.get("cwd") or Path.cwd()), event.get("session_id"),
                                   agent="claude"))
         if args.event == "reply":
             return proposal_reply(db, event) or answered(db, event)
@@ -343,7 +343,7 @@ def execute(args, db):
             return catalog.dispatch(db, event)
         if args.event == "background":
             background(db)
-            folder_day(db, catalog.project(event.get("cwd") or Path.cwd()))
+            folder_day(db, catalog.scope_for(db, event.get("cwd") or Path.cwd()))
         elif args.event == "end":
             record_end(db, event)
         elif args.event == "permission":
@@ -392,14 +392,18 @@ def execute(args, db):
 
 
 def history_command(db, args):
-    scope = catalog.project(args.project)
+    scope = catalog.scope_for(db, args.project)
     try:
         if args.operation == "list":
             return history.versions(db, scope, args.file, args.limit)
+        # The session that runs this command: its own prompts mark the turns an undo steps through.
+        session = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID")
         if args.operation == "sync":
             return {"kept": history.sync(db, scope, reason="first copy", mark=False)}
+        if args.operation == "changes":
+            return history.changes(db, scope, session)
         if args.operation == "undo":
-            result = history.undo(db, scope, max(1, args.steps))
+            result = history.undo(db, scope, max(1, args.steps), session)
         elif args.operation == "restore":
             if args.version is None:
                 raise history.Unavailable("Name the version to restore; list the versions first.")

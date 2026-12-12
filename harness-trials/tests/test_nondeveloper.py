@@ -80,7 +80,7 @@ class Folder(unittest.TestCase):
             catalog.configure(self.db, self.scope, piece, True)
 
     def event(self, name, sid="s1", **data):
-        return catalog.dispatch(self.db, dict(session_id=sid, hook_event_name=name, cwd=self.scope, **data))
+        return catalog.dispatch(self.db, {"session_id": sid, "hook_event_name": name, "cwd": self.scope, **data})
 
     def prompt(self, text, sid="s1", **data):
         return self.event("UserPromptSubmit", sid, prompt=text, **data)
@@ -405,7 +405,9 @@ class Offers(Folder):
     def test_codex_answers_through_its_prompt_hook(self):
         catalog.offer(self.db, self.scope, "s1", agent="codex")
         event = {"session_id": "s1", "hook_event_name": "UserPromptSubmit", "cwd": self.scope, "prompt": "yes"}
-        self.assertIn("Enabled", app.codex_catalog(self.db, event)["systemMessage"])
+        with patch.object(history, "sync_detached") as first_copy:
+            self.assertIn("Enabled", app.codex_catalog(self.db, event)["systemMessage"])
+        first_copy.assert_called_once_with(self.scope)
 
     def test_every_offered_piece_has_korean_words(self):
         for entry in catalog.PIECES:
@@ -462,6 +464,380 @@ class Windows(unittest.TestCase):
                      str(ROOT / "scripts"), str(path)], timeout=30)
             self.assertEqual(child.returncode, 3)
 
+
+
+class ReviewFindings(Folder):
+    """What an independent review reproduced before 0.5.0 shipped, one test per finding."""
+
+    def write_turns(self, *contents, name="a.csv"):
+        """One prompt per content: the file holds each content during the turn before the next prompt."""
+        path = self.folder / name
+        for text in contents:
+            path.write_text(text)
+            history.sync(self.db, self.scope)
+            time.sleep(0.01)
+        return path
+
+    def test_a_protection_decides_while_another_process_writes(self):
+        self.enable("send-guard")
+        self.prompt("초안만 써 줘")
+        self.db.commit()
+        holder = __import__("sqlite3").connect(trials.data_dir() / "trials.sqlite3", timeout=1)
+        holder.execute("BEGIN IMMEDIATE")   # file-history copying a large folder in another process
+        try:
+            event = json.dumps({"session_id": "s1", "hook_event_name": "PreToolUse", "cwd": self.scope,
+                                "tool_name": "mcp__slack__slack_send_message", "tool_input": {}})
+            started = time.monotonic()
+            run = subprocess.run([shutil.which("python3") or "python3", "-B", str(ROOT / "scripts/app.py"), "hook",
+                                  "catalog"], input=event, capture_output=True, text=True, timeout=60,
+                                 env=dict(os.environ))
+            self.assertIn('"permissionDecision": "deny"', run.stdout)
+            self.assertLess(time.monotonic() - started, 8)
+        finally:
+            holder.rollback()
+            holder.close()
+
+    def test_a_subfolder_keeps_the_folder_choices(self):
+        self.enable("send-guard", "file-history")
+        sub = self.folder / "2026" / "client"
+        sub.mkdir(parents=True)
+        self.assertEqual(catalog.scope_for(self.db, sub), self.scope)
+        self.prompt("초안 써 줘", cwd=str(sub))
+        reason = self.denial(catalog.dispatch(self.db, {"session_id": "s1", "hook_event_name": "PreToolUse",
+                                                         "cwd": str(sub), "tool_name": "mcp__slack__slack_send_message"}))
+        self.assertIn("did not ask for a send", reason)
+        deep = sub / "deep.csv"
+        deep.write_text("before")
+        self.event("PreToolUse", tool_name="Write", tool_input={"file_path": str(deep), "content": "after"})
+        self.assertEqual(history.versions(self.db, self.scope, str(deep))[0]["kept"], "edit")
+
+    def test_the_id_check_reads_what_a_command_prints(self):
+        pay = self.folder / "급여.csv"
+        pay.write_text(f"이름,번호\n홍길동,{resident()}\n")
+        (self.folder / "notes").mkdir()
+        for command in ('grep -E "홍길동|김철수" 급여.csv', "awk -F, '{print $1; print $2}' 급여.csv", "cat *.csv",
+                        "grep -rn 80 .", "rg 80", "cat < 급여.csv", "env LANG=C cat 급여.csv"):
+            self.assertIn(pay, privacy.shown_files(command, self.folder) or [], command)
+        for command in ("grep -l 80 -r .", "rg -c 80", "python3 x.py > 급여.csv", "python3 x.py | sort -r",
+                        "python3 x.py | rg 80"):
+            self.assertNotIn(pay, privacy.shown_files(command, self.folder) or [], command)
+        self.enable("personal-id")
+        grep = dict(tool_name="Grep", tool_input={"pattern": "80", "output_mode": "content"})
+        self.assertTrue(self.denial(self.event("PreToolUse", **grep)))
+        self.assertIsNone(self.event("PreToolUse", tool_name="Grep", tool_input={"pattern": "80"}))
+        utf16 = self.folder / "list.txt"
+        utf16.write_bytes(("번호 " + resident()).encode("utf-16"))
+        self.assertEqual(privacy.in_file(utf16)["resident"], 1)
+        import zlib
+        stream = zlib.compress(f"BT ({resident()}) Tj ET".encode())
+        pdf = self.folder / "withholding.pdf"
+        pdf.write_bytes(b"%PDF-1.4\n1 0 obj<</Filter/FlateDecode>>stream\n" + stream + b"\nendstream\nendobj\n")
+        self.assertEqual(privacy.in_file(pdf)["resident"], 1)
+
+    def test_damaged_files_never_end_a_hook(self):
+        broken = self.folder / "old.xlsx"
+        broken.write_bytes(b"PK\x03\x04" + b"\x00" * 30 + resident().encode())
+        self.assertEqual(privacy.in_file(broken)["resident"], 1)
+        self.assertIsNone(sheets.summary_of(b"PK\x03\x04garbage", "old.xlsx"))
+        self.enable("personal-id", "spreadsheet-check")
+        hint = self.context(self.event("PostToolUse", tool_name="Write", tool_input={"file_path": str(broken)},
+                                       tool_response={"stdout": resident()}))
+        self.assertIn("masked values", hint)
+
+    def test_more_send_tools_and_a_retracted_ask(self):
+        for name in ("mcp__notion__notion-calendar-create-events", "mcp__x__create_calendar_event",
+                     "mcp__x__create_tweet", "mcp__gmail__send_draft", "mcp__x__post_status"):
+            self.assertTrue(outbound.sends(name), name)
+        for name in ("mcp__x__list_comments", "mcp__x__get_post", "mcp__gcal__list_events"):
+            self.assertFalse(outbound.sends(name), name)
+        self.assertFalse(outbound.asked("김대리한테 보내 줘. 아니, 아직 보내지 마"))
+        self.assertTrue(outbound.asked("보내지 마. 아니다, 보내"))
+
+    def test_a_failing_copy_does_not_keep_the_last_send_approval(self):
+        self.enable("send-guard", "file-history")
+        self.prompt("슬랙에 보내 줘")
+        with patch.object(history, "sync", side_effect=OSError("disk full")):
+            self.prompt("엑셀 정리해 줘")
+        self.assertTrue(self.denial(self.event("PreToolUse", tool_name="mcp__slack__slack_send_message")))
+
+    def test_undo_is_all_or_nothing_and_a_retry_still_goes_back(self):
+        a, b = self.folder / "a.csv", self.folder / "locked" / "b.csv"
+        b.parent.mkdir()
+        a.write_text("a good")
+        b.write_text("b good")
+        history.sync(self.db, self.scope)
+        time.sleep(0.01)
+        a.write_text("a BROKEN")
+        b.write_text("b BROKEN")
+        history.sync(self.db, self.scope)
+        time.sleep(0.01)
+        with patch.object(history, "_writable", side_effect=lambda scope, relative: not relative.endswith("b.csv")):
+            with self.assertRaises(history.Unavailable):
+                history.undo(self.db, self.scope)
+        self.assertEqual((a.read_text(), b.read_text()), ("a BROKEN", "b BROKEN"))
+        history.sync(self.db, self.scope)   # the next prompt: "닫았어, 다시 해 줘"
+        history.undo(self.db, self.scope)
+        self.assertEqual((a.read_text(), b.read_text()), ("a good", "b good"))
+        history.sync(self.db, self.scope)   # asking again changes nothing more; it never redoes
+        self.assertEqual(history.undo(self.db, self.scope)["restored"], [])
+        self.assertEqual(a.read_text(), "a good")
+
+    def test_steps_go_further_back(self):
+        a = self.write_turns("v1", "v2", "v3")
+        self.assertEqual(history.undo(self.db, self.scope, 2)["restored"], ["a.csv"])
+        self.assertEqual(a.read_text(), "v1")
+
+    def test_targets_mode_finds_an_edit_after_a_rejected_one(self):
+        self.db.execute("INSERT INTO history_targets VALUES(?,?)", (self.scope, time.time() + 3600))
+        x = self.folder / "x.csv"
+        x.write_text("good")
+        history.sync(self.db, self.scope)
+        history.keep_target(self.db, self.scope, x)   # an edit the person rejected
+        time.sleep(0.01)
+        history.sync(self.db, self.scope)
+        history.keep_target(self.db, self.scope, x)   # the edit that happened
+        x.write_text("BROKEN")
+        time.sleep(0.01)
+        history.sync(self.db, self.scope)
+        self.assertEqual(history.undo(self.db, self.scope)["restored"], ["x.csv"])
+        self.assertEqual(x.read_text(), "good")
+
+    def test_a_slow_scan_is_retried_later(self):
+        (self.folder / "r.csv").write_text("v1")
+        with patch.object(history, "SCAN_SECONDS", -1):
+            self.assertIsNone(history.sync(self.db, self.scope))
+        self.assertEqual(history.mode(self.db, self.scope), "targets")
+        with patch.object(history.time, "time", return_value=time.time() + history.RETRY + 1):
+            self.assertEqual(history.mode(self.db, self.scope), "folder")
+
+    def test_undo_keeps_what_it_overwrites_even_when_the_scan_fails(self):
+        c = self.write_turns("c v1", "c v2")
+        c.write_text("c v3: work done in this turn")
+        with patch.object(history, "SCAN_SECONDS", -1):
+            history.undo(self.db, self.scope)
+        kept = [history.content(r[0]) for r in self.db.execute("SELECT sha FROM history_versions WHERE sha IS NOT NULL")]
+        self.assertIn(b"c v3: work done in this turn", kept)
+
+    def test_a_copy_beside_a_turn_dates_what_it_read_then(self):
+        y = self.write_turns("y v0")
+        y.write_text("y v1")
+        started = time.time()   # a daily copy starts here, before the prompt
+        time.sleep(0.01)
+        history.sync(self.db, self.scope)   # the prompt's own copy keeps y v1
+        y.write_text("y v2 changed in the turn")
+        real, calls = time.time, []
+
+        def clock():   # the daily copy took its start time before the prompt and reads y only now
+            calls.append(1)
+            return started if len(calls) == 1 else real()
+        with patch.object(history.time, "time", side_effect=clock):
+            history.sync(self.db, self.scope, reason="daily", mark=False)
+        time.sleep(0.01)
+        history.sync(self.db, self.scope)   # "되돌려 줘"
+        history.undo(self.db, self.scope)
+        self.assertEqual(y.read_text(), "y v1")
+
+    def test_restore_keeps_the_file_mode(self):
+        script = self.folder / "run.sh"
+        script.write_text("echo v1")
+        os.chmod(script, 0o755)
+        history.sync(self.db, self.scope)
+        first = history.versions(self.db, self.scope, "run.sh")[0]["version"]
+        script.write_text("echo v2")
+        history.restore(self.db, self.scope, first)
+        self.assertEqual(script.stat().st_mode & 0o777, 0o755)
+
+    def test_the_spreadsheet_check_compares_only_with_this_prompts_copy(self):
+        sheet = self.folder / "list.csv"
+        sheet.write_text("a,b\n" + "1,2\n" * 10)
+        history.sync(self.db, self.scope)   # kept weeks ago, when file-history was on
+        sheet.write_text("a,b\n" + "1,2\n" * 5)   # the person removed rows themselves
+        self.enable("spreadsheet-check")
+        self.prompt("엑셀 봐 줘")
+        sheet.write_text("a,b\n" + "1,2\n" * 5 + "3,4\n")
+        report = self.context(self.event("PostToolUse", tool_name="Bash", tool_input={"command": "x"},
+                                         tool_response={}))
+        self.assertIn("6 rows", report)
+        self.assertNotIn("fewer", report)
+
+    def test_a_question_is_not_a_yes(self):
+        for reply in ("네?", "응?", "예?"):
+            self.assertFalse(texts.YES.match(reply), reply)
+        self.enable("send-guard")
+        transcript = self.root / "t.jsonl"
+        transcript.write_text(json.dumps({"type": "assistant", "message": {"content": "이대로 보낼까요?"}}) + "\n")
+        self.prompt("응?", transcript_path=str(transcript))
+        self.assertTrue(self.denial(self.event("PreToolUse", tool_name="mcp__slack__slack_send_message")))
+
+    def test_a_folder_larger_than_its_budget_is_copied_edit_by_edit(self):
+        (self.folder / "photo.jpg").write_bytes(b"x" * 2048)
+        with patch.object(history, "PROJECT_BUDGET", 1024):
+            self.assertIsNone(history.sync(self.db, self.scope))
+        self.assertEqual(history.mode(self.db, self.scope), "targets")
+        self.assertFalse(list((history.store() / "objects").glob("*/*")) if history.store().exists() else [])
+
+
+class SecondReview(Folder):
+    """What a second independent review reproduced in the fixes, one test per finding."""
+
+    def turns(self, *contents, name="a.csv", session=None):
+        path = self.folder / name
+        for text in contents:
+            path.write_text(text)
+            history.sync(self.db, self.scope, session=session)
+            time.sleep(0.01)
+        return path
+
+    def test_undo_never_overwrites_what_it_cannot_keep(self):
+        ledger = self.turns("v1", "v2")
+        ledger.write_text("v3 grown past the copy limit")
+        with patch.object(history, "MAX_FILE", 5):
+            history.undo(self.db, self.scope)
+        kept = [history.content(r[0]) for r in self.db.execute("SELECT sha FROM history_versions WHERE sha IS NOT NULL")]
+        self.assertIn(b"v3 grown past the copy limit", kept)
+        ledger.write_text("v4")
+        with patch.object(history, "_put", side_effect=OSError("no room")):
+            with self.assertRaises(history.Unavailable):
+                history.undo(self.db, self.scope)
+        self.assertEqual(ledger.read_text(), "v4")
+
+    def test_a_yes_in_the_home_folder_does_not_claim_the_folders_below(self):
+        with patch.object(history.Path, "home", return_value=self.root):
+            catalog.configure(self.db, str(self.root), "file-history", True)
+            self.assertEqual(catalog.scope_for(self.db, self.folder), self.scope)
+
+    def test_a_removed_working_folder_still_gets_a_decision(self):
+        self.enable("send-guard")
+        gone = self.folder / "renamed-away"
+        reason = self.denial(catalog.dispatch(self.db, {"session_id": "s1", "hook_event_name": "PreToolUse",
+                                                         "cwd": str(gone), "tool_name": "mcp__slack__slack_send_message"}))
+        self.assertTrue(reason)
+
+    def test_a_renamed_folder_keeps_its_choices_and_its_copies(self):
+        self.enable("send-guard", "file-history")
+        (self.folder / "a.csv").write_text("a")
+        history.sync(self.db, self.scope)
+        moved = self.folder.with_name("office-2026")
+        self.folder.rename(moved)
+        reason = self.denial(catalog.dispatch(self.db, {"session_id": "s1", "hook_event_name": "PreToolUse",
+                                                         "cwd": self.scope, "tool_name": "mcp__slack__slack_send_message"}))
+        self.assertTrue(reason)
+        self.assertIsNone(history.sync(self.db, self.scope))
+        self.assertFalse(any(v["deleted"] for v in history.versions(self.db, self.scope)))
+
+    def test_commands_the_id_check_follows_and_the_ordinary_ones_it_allows(self):
+        pay = self.folder / "급여.csv"
+        pay.write_text(f"이름,번호\n홍길동,{resident()}\n")
+        (self.folder / "sub").mkdir()
+        (self.folder / "sub" / "f.csv").write_text(f"{resident()}\n")
+        caught = {"python3 make.py\ncat 급여.csv": "급여.csv", 'grep -E "' + "홍길동|" * 60 + '" 급여.csv': "급여.csv",
+                  "cd sub && cat f.csv": "f.csv", 'for f in *.csv; do head "$f"; done': "급여.csv",
+                  "ls | xargs cat": "급여.csv", "timeout 5 cat 급여.csv": "급여.csv", "{ cat 급여.csv; }": "급여.csv",
+                  "python3 x.py 2> err.log; cat 급여.csv": "급여.csv"}
+        for command, name in caught.items():
+            self.assertIn(name, [p.name for p in privacy.shown_files(command, self.folder) or []], command)
+        allowed = ("cat > summarize.py <<'EOF'\nSOURCE = '급여.csv'\nEOF", "grep -rl 홍길동 .",
+                   "iconv -f cp949 -t utf-8 급여.csv > b.csv", "cat 급여.csv b.csv > all.csv", "grep x 급여.csv | wc -l",
+                   "grep -ic x 급여.csv", "sed -i 's/a/b/' 급여.csv", "python3 x.py | sort -r")
+        for command in allowed:
+            self.assertEqual(privacy.shown_files(command, self.folder), [], command)
+        self.assertEqual(len(privacy.files_under(self.folder, "**/*.csv")), 2)
+        self.assertEqual(len(privacy.files_under(self.folder, "*.{csv,txt}")), 2)
+
+    def test_a_file_unknown_at_the_point_is_left_and_named(self):
+        a = self.turns("a v1")
+        b = self.folder / "b.csv"
+        b.write_text("b v1")
+        history.sync(self.db, self.scope)
+        mark = history.latest_mark(self.db, self.scope)
+        self.db.execute("INSERT INTO history_unknown VALUES(?,?,?)", (self.scope, mark, "b.csv"))
+        time.sleep(0.01)
+        a.write_text("a v2")
+        b.write_text("b v2")
+        history.sync(self.db, self.scope)
+        result = history.undo(self.db, self.scope)
+        self.assertEqual(result["unknown_and_left"], ["b.csv"])
+        self.assertEqual((a.read_text(), b.read_text()), ("a v1", "b v2"))
+
+    def test_an_unfinished_copy_is_not_a_point(self):
+        self.turns("v1")
+        with patch.object(history, "_put", side_effect=RuntimeError("interrupted")):
+            with self.assertRaises(RuntimeError):
+                self.turns("v2")
+        self.turns("v3")
+        with self.assertRaises(history.Unavailable):
+            history.undo(self.db, self.scope)
+
+    def test_an_undo_steps_through_its_own_sessions_prompts(self):
+        a = self.turns("a v1", session="A")
+        b = self.folder / "b.csv"
+        b.write_text("b v1")
+        history.sync(self.db, self.scope, session="B")
+        time.sleep(0.01)
+        a.write_text("a v2 by session A")
+        history.sync(self.db, self.scope, session="A")   # A asks for an undo
+        self.assertEqual(history.undo(self.db, self.scope, session="A")["restored"], ["a.csv"])
+        self.assertEqual(a.read_text(), "a v1")
+
+    def test_a_change_in_the_asking_turn_does_not_move_the_point(self):
+        sales = self.turns("good")
+        temp = self.folder / "check_tmp.py"
+        sales.write_text("BROKEN")
+        temp.write_text("print(1)")
+        history.sync(self.db, self.scope)   # "되돌려 줘"
+        temp.unlink()                        # Claude tidies up first, then undoes
+        history.undo(self.db, self.scope)
+        self.assertEqual(sales.read_text(), "good")
+        self.assertFalse(temp.exists())
+
+    def test_a_late_first_copy_still_counts_as_a_change(self):
+        a = self.turns("v1")
+        mark = history.latest_mark(self.db, self.scope)
+        a.write_text("v2 changed in the turn")
+        history.sync(self.db, self.scope, reason="first copy", mark=False)   # the detached first copy, late
+        time.sleep(0.01)
+        history.sync(self.db, self.scope)
+        self.assertEqual(history.undo(self.db, self.scope)["restored"], ["a.csv"])
+        self.assertEqual(a.read_text(), "v1")
+        self.assertIsNotNone(mark)
+
+    def test_a_write_failing_midway_puts_back_what_was_written(self):
+        a, b = self.folder / "a.csv", self.folder / "b.csv"
+        a.write_text("a v1")
+        b.write_text("b v1")
+        history.sync(self.db, self.scope)
+        time.sleep(0.01)
+        a.write_text("a v2")
+        b.write_text("b v2")
+        history.sync(self.db, self.scope)
+        real = history._write
+
+        def flaky(scope, relative, data):
+            if relative == "b.csv" and data == b"b v1":
+                raise OSError("disk full")
+            return real(scope, relative, data)
+        with patch.object(history, "_write", side_effect=flaky):
+            with self.assertRaises(history.Unavailable):
+                history.undo(self.db, self.scope)
+        self.assertEqual((a.read_text(), b.read_text()), ("a v2", "b v2"))
+        reports = self.folder / "reports"
+        (reports / "x.csv").parent.mkdir()
+        (reports / "x.csv").write_text("x v1")
+        history.sync(self.db, self.scope)
+        time.sleep(0.01)
+        (reports / "x.csv").unlink()
+        reports.rmdir()
+        reports.write_text("a file where the folder was")
+        history.sync(self.db, self.scope)
+        with self.assertRaises(history.Unavailable):
+            history.undo(self.db, self.scope)
+        self.assertEqual(reports.read_text(), "a file where the folder was")
+
+    def test_more_tools_that_notify_people(self):
+        for name in ("mcp__notion__notion-calendar-cancel-events", "mcp__gcal__delete_event",
+                     "mcp__discord__create_message", "mcp__slack__slack_update_message"):
+            self.assertTrue(outbound.sends(name), name)
+        self.assertFalse(outbound.sends("mcp__x__create_message_draft"))
 
 if __name__ == "__main__":
     unittest.main()

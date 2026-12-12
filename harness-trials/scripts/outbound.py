@@ -11,15 +11,19 @@ from pathlib import Path
 import workflows
 from metrics import APPROVAL, records
 
-# The verb in a connector tool's own name (mcp__<server>__<tool>) that delivers to other people.
-SENDS = re.compile(r"(?:^|[_-])(?:send|post|reply|respond|comment|invite|share|publish|forward|schedule|"
-                   r"react|reaction|notify|announce|broadcast|dm|create_event|update_event|add_attendees?)"
-                   r"(?:$|[_-])", re.IGNORECASE)
-# Names that only prepare or read; a draft stays with the person.
-SAFE = re.compile(r"(?:^|[_-])(?:draft|drafts|get|list|read|search|query|fetch|find|view|describe|preview|"
-                  r"lookup|retrieve|history|status)(?:$|[_-])", re.IGNORECASE)
-# A clause that ends in a send verb ("보내", "슬랙에 올려 줘", "답장해 주세요"). A noun ("답장 초안 써 줘")
-# or a verb that goes on ("보내기 전에 보여 줘", "보내지 마") asks for no send.
+# The words of a connector tool's own name (mcp__<server>__<tool>) that deliver to other people.
+SEND_WORDS = {"send", "post", "reply", "respond", "comment", "invite", "share", "publish", "forward", "schedule",
+              "react", "reaction", "notify", "announce", "broadcast", "dm", "tweet", "toot", "rsvp"}
+# Creating, changing or cancelling a calendar event notifies its attendees; answering an invitation
+# notifies its organizer.
+EVENT_VERBS = {"create", "update", "add", "insert", "move", "reschedule", "cancel", "delete", "remove", "accept",
+               "decline"}
+EVENT_NOUNS = {"event", "events", "meeting", "meetings", "invitation", "invitations", "attendee", "attendees"}
+# Creating or editing a message others read.
+MESSAGE_VERBS = {"create", "update", "edit"}
+MESSAGE_NOUNS = {"message", "messages", "post", "posts", "chat", "chats", "reply", "replies", "thread", "threads"}
+READ_WORDS = {"get", "list", "read", "search", "query", "fetch", "find", "view", "describe", "preview", "lookup",
+              "retrieve", "history", "count"}
 ASKED_KO = re.compile(r"(?:보내|발송해|전송해|게시해|올려|공유해|답장해|회신해|초대해|포스팅해|예약\s*(?:전송|발송)해|"
                       r"(?:댓글|코멘트)\s*(?:달아|남겨))\s*(?:줘|주세요|줄래요?|주라|요|라|봐|버려|도\s*(?:돼|좋아))?$")
 # English: a send verb that opens the clause or takes its object at once ("send it", "please post this").
@@ -37,11 +41,24 @@ REASON = ("This tool delivers to other people, and the user's latest message did
 
 
 def sends(tool):
-    """Whether a connector tool delivers something to other people, judged by its own name."""
+    """Whether a connector tool delivers something to other people, judged by the words of its own
+    name: a send word, or a calendar event created or changed. A read word before them makes it a
+    read ("list_comments"); a name that ends in a draft makes one ("send_message_draft"), unless
+    the draft is what it sends ("send_draft")."""
     if not tool or not tool.startswith("mcp__"):
         return False
-    action = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", tool.rsplit("__", 1)[-1])   # postMessage -> post_Message
-    return bool(SENDS.search(action)) and not SAFE.search(action)
+    action = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", tool.rsplit("__", 1)[-1]).lower()   # postMessage -> post_message
+    words = [w for w in re.split(r"[_\-.]+", action) if w]
+    for i, word in enumerate(words):
+        if word in READ_WORDS:
+            return False
+        rest = set(words[i + 1:])
+        if word in SEND_WORDS or (word in EVENT_VERBS and EVENT_NOUNS & rest) or \
+                (word in MESSAGE_VERBS and MESSAGE_NOUNS & rest):
+            if words[-1] in ("draft", "drafts") and not (len(words) >= 2 and words[-2] in SEND_WORDS):
+                return False
+            return True
+    return False
 
 
 def last_reply(transcript):
@@ -68,20 +85,32 @@ def last_reply(transcript):
     return text
 
 
+SEND_STEMS = re.compile(r"보내|발송|전송|게시|올려|올리|공유|답장|회신|초대|포스팅|댓글|코멘트|\b(?:send|post|reply|share|publish|"
+                        r"forward|invite)", re.IGNORECASE)
+
+
 def asked(prompt):
-    """Whether a clause of the prompt tells Claude to send, and is not negated."""
+    """Whether the prompt tells Claude to send: the last clause that speaks of sending decides, so
+    "보내 줘. 아니, 아직 보내지 마" asks for nothing."""
+    allowed = False
     for clause in re.split(r"[.!?\n,;。！？]+", prompt):
         clause = re.sub(r"[\s~^:)(ㅎㅋ]+$", "", clause.strip())
-        if clause and (ASKED_KO.search(clause) or ASKED_EN.search(clause)) and not NEGATED.search(clause):
-            return True
-    return False
+        if not clause or not SEND_STEMS.search(clause):
+            continue
+        if NEGATED.search(clause):
+            allowed = False
+        elif ASKED_KO.search(clause) or ASKED_EN.search(clause):
+            allowed = True
+    return allowed
 
 
 def remember(db, scope, sid, event):
     """At each prompt: does it authorize a send?"""
     prompt = event.get("prompt") or ""
     allowed = asked(prompt)
-    if not allowed and APPROVAL.match(prompt.strip()[:80]) and event.get("transcript_path"):
+    # "네?" and "응?" ask what was meant; they approve nothing.
+    question = prompt.strip().endswith(("?", "？"))
+    if not allowed and not question and APPROVAL.match(prompt.strip()[:80]) and event.get("transcript_path"):
         allowed = bool(OFFERED.search(last_reply(event["transcript_path"])[-1500:]))
     workflows.put(db, scope, sid, "send-allowed", allowed)
 

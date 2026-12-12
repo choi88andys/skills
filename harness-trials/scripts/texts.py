@@ -77,7 +77,8 @@ VERDICTS = {
 # A reply made only of yes words: "네", "네, 켜 주세요", "예 좋아요", "ok". A task in the reply is not a yes.
 AFFIRM = (r"(?:yes|y|ok|okay|sure|네+|넵|예|응+|ㅇㅇ|좋아요?|좋습니다|그래요?|켜\s*(?:줘|주세요|요)?|"
           r"부탁(?:해요?|합니다|드려요)|please)")
-YES = re.compile(rf"^\W*{AFFIRM}(?:[\s,.!~]+{AFFIRM})*\W*$", re.IGNORECASE)
+# "네?" and "응?" ask what was meant, so a question mark at the end is not a yes.
+YES = re.compile(rf"^[^\w?？]*{AFFIRM}(?:[\s,.!~]+{AFFIRM})*[\s,.!~]*$", re.IGNORECASE)
 
 
 def _claude_setting():

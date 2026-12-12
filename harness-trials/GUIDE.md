@@ -49,7 +49,7 @@ Ask Claude, in any language:
 - "Which pieces would help in this project?"
 - "Turn on answer-first." or "Turn off answer-first."
 - "What did my trials find?"
-- "Put back the files you just changed." (with file-history on)
+- "Put back the files you just changed." (with file-history on). If one of them is open in Excel, nothing changes until you close it. Asking again does not bring the changes back; say "one more step back" to go further.
 
 Claude runs the commands for you. If an answer has words you do not know, ask "Say that without technical terms."
 

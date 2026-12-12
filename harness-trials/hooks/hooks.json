@@ -78,7 +78,7 @@
             "onFailure": "continue"
           }
         ],
-        "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit|Agent|Read|mcp__.*"
+        "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit|Agent|Read|Grep|mcp__.*"
       }
     ],
     "PostToolUse": [
