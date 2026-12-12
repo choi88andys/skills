@@ -7,6 +7,9 @@
 # `py` launcher and `python` are tried first and the first that runs is remembered, so the probe
 # costs one start per machine. `-X utf8` keeps Korean text intact: Windows Python otherwise reads
 # hook input in the ANSI code page (anthropics/claude-code#96285).
+#
+# This file must keep LF line endings (the repository's .gitattributes): with CRLF sh cannot parse it
+# and exits with code 2, which Claude Code reads as a block of the prompt or tool call.
 here=$(dirname "$0")
 if [ "${OS:-}" != "Windows_NT" ]; then
     exec python3 -X utf8 -B "$here/app.py" "$@"

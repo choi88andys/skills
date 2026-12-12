@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 (2026-12-13)
+
+- Windows: installed with Git for Windows' default settings, 0.5.0 blocked every prompt and tool call. That default checks text out with CRLF line endings, `sh` could not parse `scripts/run.sh` then and exited with code 2, and Claude Code reads exit code 2 from a hook as a block. The repository's `.gitattributes` now checks every text file out with LF whatever `core.autocrlf` says (the cause in anthropics/claude-code#81743), and a test checks out the launcher the way Git for Windows does and parses it. Someone who installed 0.5.0 on Windows updates it from a terminal, since Claude Code refuses every prompt: `claude plugin marketplace update skills`, then `claude plugin update harness-trials@skills`, then restart Claude Code.
+
 ## 0.5.0 (2026-12-12)
 
 Pieces for people who work on files in a folder without Git, such as spreadsheets exported from accounting software or documents, in Claude Code or Codex in a terminal.
