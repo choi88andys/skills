@@ -144,6 +144,28 @@ class TrialTest(unittest.TestCase):
             self.assertIsNone(app.proposal_reply(db, {"session_id": "proposed", "prompt": "yes"}))
             self.assertEqual(db.execute("SELECT COUNT(*) FROM trials").fetchone()[0], 0)
 
+    def test_a_proposal_put_off_comes_back_and_never_drops_it(self):
+        self.settings.write_text(json.dumps({"hooks": {"UserPromptSubmit": [
+            {"hooks": [{"type": "command", "command": "bash /fixtures/clarity-hint.sh"}]}]}}))
+        with patch.object(app, "CLAUDE", self.base), trials.database() as db:
+            message = app.proposal(db, "first")["systemMessage"]
+            self.assertIn("Why: your settings run clarity-hint", message)
+            self.assertIn("later to be asked again in 2 hours", message)
+            db.commit()
+            self.assertIn("in 2 hours", app.proposal_reply(db, {"session_id": "first", "prompt": "나중에"})["systemMessage"])
+            db.commit()
+            self.assertIsNone(app.due_proposal(db, "soon"))
+            until = db.execute("SELECT until FROM catalog_asks WHERE project='' AND piece='clarity-hint'").fetchone()[0]
+            with patch("time.time", return_value=until + 1):
+                again = app.due_proposal(db, "later")["systemMessage"]
+            self.assertIn("in a day", again)
+            db.commit()   # each hook runs in its own process and commits at its end
+            self.assertIn("not be proposed again",
+                          app.proposal_reply(db, {"session_id": "later", "prompt": "never"})["systemMessage"])
+            db.commit()
+            with patch("time.time", return_value=until + 400 * 86400):
+                self.assertIsNone(app.due_proposal(db, "year"))
+
     def test_first_prompt_can_precede_clock_hook(self):
         path = self.base / "trace.jsonl"
         def row(role, at, content):

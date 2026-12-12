@@ -12,12 +12,11 @@ Harness Trials adds small helpers, called pieces, to Claude Code. Each piece cha
 
 Nothing turns on without your yes. Some pieces are then tried on your own sessions and stay only if they help you.
 
-The first time you start Claude Code or Codex in a folder without Git, one message welcomes you and asks whether to turn on the basic settings together:
+The first time you start Claude Code or Codex, one message welcomes you. In a folder without Git these pieces come first, one at a time:
 
 - **file-history**: before each message, files that changed in the folder are kept on this computer for 30 days, so you can ask Claude to put back a file it changed.
 - **send-guard**: a chat message, mail, comment or invitation other people receive is sent only when your latest message says to send it.
-- **dangerous-command**: a command that would delete work beyond recovery, or send files off the computer, is stopped.
-- **personal-id**: Claude does not open a file with resident registration or card numbers as it is, and works with the numbers masked.
+- **dangerous-command**, once Claude runs commands in the folder: a command that would delete work beyond recovery, or send files off the computer, is stopped.
 - **spreadsheet-check**, when the folder holds Excel or CSV files: after Claude changes one, it checks for missing rows, lost leading zeros and text Excel would show broken.
 - **reply-language**, when you write Korean, Japanese or Chinese: Claude replies and writes your documents in that language.
 
@@ -55,10 +54,13 @@ Claude runs the commands for you. If an answer has words you do not know, ask "S
 
 ## When Claude offers a piece
 
-Now and then, at the start of a session, one line asks whether to turn a piece on. It says what would change for you, in Korean if you write Korean. At most two offers come in a week; the basic settings above count as one.
+Now and then, at the start of a session, a message asks whether to turn one piece on. It says what would change for you, then what the offer rests on: what the plugin saw in this folder (for example "You asked to fix something broken 3 times"), and why the piece helps where a source says so. It is in Korean if you write Korean. At most two offers come in a week. Your first message answers it:
 
-- Reply `yes` (`네`, `예` and `응` work too) to turn it on in this project.
-- Any other reply leaves it off. It is not offered again, but you can still ask for it by name.
+- `yes` (`네`, `예` and `응` work too) turns it on in this project.
+- `later` (`나중에`), or a plain `no`, asks again after 2 hours, then after a day, a week, and every 4 weeks after that. A first message about something else counts as later too. These waits are the cooldown Chrome uses for a sign-in prompt you close ([Chrome docs](https://developer.chrome.com/docs/identity/fedcm/customization)).
+- `never` (`다시 묻지 마`) stops offering it. You can still ask for it by name.
+
+A piece is not offered where it would change nothing: reply-language stays away when Claude Code's language setting or your instruction files already say which language to reply in.
 
 A choice belongs to one project folder on this computer.
 

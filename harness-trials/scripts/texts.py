@@ -18,7 +18,6 @@ NAMES_KO = {
     "file-history": "바뀌기 전 파일 보관",
     "send-guard": "보내기 전 확인",
     "dangerous-command": "위험한 명령 막기",
-    "personal-id": "주민등록번호 가리기",
     "spreadsheet-check": "엑셀과 CSV 점검",
     "reply-language": "한국어로 답하기",
     "plain-words": "쉬운 말로 설명하기",
@@ -41,8 +40,6 @@ PLAIN_KO = {
     "send-guard": "슬랙 메시지, 메일, 댓글, 일정 초대처럼 다른 사람이 받는 것은 '보내'라고 말할 때만 보내요. "
                   "그 전에는 초안을 먼저 보여 드려요.",
     "dangerous-command": "작업을 되살릴 수 없게 지우거나 파일을 컴퓨터 밖으로 보내는 명령을 실행 전에 막아요.",
-    "personal-id": "Claude가 주민등록번호나 카드번호가 든 파일을 그대로 열지 않고, 번호를 가린 채 작업해요. "
-                   "모든 경우를 막지는 못해요.",
     "spreadsheet-check": "Claude가 엑셀이나 CSV를 바꾸면 빠진 데이터, 사라진 앞자리 0, 엑셀에서 깨질 한글이 "
                          "없는지 바로 확인해요.",
     "reply-language": "Claude가 답과 문서를 한국어로 써요.",
@@ -79,6 +76,53 @@ AFFIRM = (r"(?:yes|y|ok|okay|sure|네+|넵|예|응+|ㅇㅇ|좋아요?|좋습니�
           r"부탁(?:해요?|합니다|드려요)|please)")
 # "네?" and "응?" ask what was meant, so a question mark at the end is not a yes.
 YES = re.compile(rf"^[^\w?？]*{AFFIRM}(?:[\s,.!~]+{AFFIRM})*[\s,.!~]*$", re.IGNORECASE)
+# The other answers to an offer, each a reply made only of its words. "never" stops the offers; "later"
+# and a bare "no" bring the offer back after a wait (catalog.LATER), as does a prompt about something else.
+NO_WORDS = r"(?:아니(?:요|오)?|아뇨|싫어요?|ㄴㄴ|no|nope)"
+LATER_WORDS = (r"(?:나중에|다음에|이따가?|later|not now|ask (?:me )?later)"
+               r"(?:\s*(?:요|해\s*(?:줘|주세요)|(?:다시\s*)?물어\s*(?:봐|줘|주세요)(?:\s*요)?))?")
+NEVER_WORDS = (r"(?:다시\s*묻지\s*(?:마(?:세요|요)?|말아\s*(?:줘|주세요)|않아도\s*돼요?)|그만\s*물어(?:\s*(?:봐|요))?|"
+               r"그만(?:\s*요)?|필요\s*없어요?|never|don'?t ask(?: again)?|stop asking)")
+NEVER = re.compile(rf"^[^\w?？]*(?:{NO_WORDS}[\s,.!~]+)?{NEVER_WORDS}[\s,.!~]*$", re.IGNORECASE)
+LATER = re.compile(rf"^[^\w?？]*(?:{NO_WORDS}[\s,.!~]+)?{LATER_WORDS}[\s,.!~]*$", re.IGNORECASE)
+NO = re.compile(rf"^[^\w?？]*{NO_WORDS}[\s,.!~]*$", re.IGNORECASE)
+# How long "later" waits, by how many times the offer was put off: catalog.LATER in words.
+WAITS = {"en": ("2 hours", "a day", "a week", "4 weeks"), "ko": ("2시간", "하루", "1주일", "4주")}
+# What an offer rests on: what the plugin counted here ({n} times), or a fact about the folder.
+SEEN = {
+    "commands": ("Claude ran commands here {n} times.", "Claude가 이 폴더에서 명령을 {n}번 실행했어요."),
+    "debugging": ("You asked to fix something broken {n} times.", "고장 난 것을 고쳐 달라는 요청이 {n}번 있었어요."),
+    "commit": ("You asked for a commit {n} times.", "커밋해 달라는 요청이 {n}번 있었어요."),
+    "subagents": ("Claude handed work to a helper {n} times.", "Claude가 도우미에게 일을 {n}번 맡겼어요."),
+    "compact": ("A long conversation was shortened {n} times.", "긴 대화를 {n}번 줄였어요."),
+    "broken-glyphs": ("You said characters looked broken {n} times.", "글자가 깨져 보인다는 말씀이 {n}번 있었어요."),
+    "spreadsheets": ("Excel or CSV work came up here {n} times.", "이 폴더에서 엑셀이나 CSV 작업이 {n}번 있었어요."),
+    "reasks": ("Recent conversations had {n} requests for another explanation.",
+               "최근 대화에서 다시 설명해 달라는 요청이 {n}번 있었어요."),
+}
+FACTS = {
+    "spreadsheets": ("This folder holds Excel or CSV files.", "이 폴더에 엑셀이나 CSV 파일이 있어요."),
+    "git": ("This folder keeps its history in Git.", "이 폴더는 Git으로 기록을 관리해요."),
+    "nogit": ("This folder has no version history such as Git.", "이 폴더에는 Git 같은 버전 기록이 없어요."),
+    "instructions": ("This folder has an instruction file (CLAUDE.md or AGENTS.md).",
+                     "이 폴더에 지시 파일(CLAUDE.md나 AGENTS.md)이 있어요."),
+}
+RULE_SEEN = ("{n} places in the instruction files do not follow it.", "지시 파일에서 이 규칙에 맞지 않는 곳이 {n}곳 있어요.")
+LANGUAGE_NAMES = {"ko": ("Korean", "한국어"), "ja": ("Japanese", "일본어"), "zh": ("Chinese", "중국어")}
+# Why a piece helps, where a source or a measurement says so; a piece without one shows what was seen only.
+REASONS = {
+    "file-history": ("Claude Code's rewind does not restore files that commands changed (Anthropic docs).",
+                     "Claude Code의 되돌리기는 명령으로 바뀐 파일을 돌려놓지 못해요(Anthropic 문서)."),
+    "send-guard": ("People approve 93% of permission prompts, so a prompt alone rarely stops a wrong send (Anthropic).",
+                   "사람들은 권한 확인 창의 93%를 그냥 허용해서, 확인 창만으로는 잘못 보내는 일을 막기 어려워요(Anthropic)."),
+    "spreadsheet-check": ("Excel keeps only 15 digits of a number and drops leading zeros (Microsoft docs).",
+                          "엑셀은 숫자를 15자리까지만 저장하고, 앞자리 0을 지워요(Microsoft 문서)."),
+    "reply-language": ("", "Claude는 한국어로 일해도 영어로 일할 때 성능의 97% 이상을 내요(Anthropic 문서)."),
+    "subagent-questions": ("On a task with two conflicting values, two of three helpers guessed without it, and all "
+                           "three brought the question back with it (this plugin's test).",
+                           "값이 서로 다른 과제를 줬을 때, 이 문장이 없으면 도우미 3번 중 2번이 값을 짐작했어요. "
+                           "문장을 넣으니 3번 모두 질문을 가져왔어요(이 플러그인의 테스트)."),
+}
 
 
 def _claude_setting():
@@ -148,23 +192,69 @@ def name(piece, lang):
     return NAMES_KO.get(piece, piece) if lang == "ko" else piece
 
 
-def offer(entry, lang, trial):
+def shown_language(piece, lang):
+    """The language an offer for this piece is written in: Korean only where the piece has Korean words."""
+    return "ko" if lang == "ko" and piece in PLAIN_KO else "en"
+
+
+def reply_kind(prompt):
+    """How a prompt answers an offer: "yes", "never", "later", "no", or None for a prompt about something else."""
+    text = prompt.strip()
+    for kind, pattern in (("yes", YES), ("never", NEVER), ("later", LATER), ("no", NO)):
+        if pattern.match(text):
+            return kind
+    return None
+
+
+def observation(signal, count, lang, typed=None, rule=False):
+    """What was seen that the offer rests on, in one sentence, or "" when nothing was."""
+    i = 1 if lang == "ko" else 0
+    if rule:
+        return RULE_SEEN[i].format(n=count) if count else ""
+    if signal == "other-language":
+        if typed in LANGUAGE_NAMES:
+            return (f"You write in {LANGUAGE_NAMES[typed][0]}.", f"{LANGUAGE_NAMES[typed][1]}로 쓰고 계세요.")[i]
+        return ("This computer's language is Korean.", "이 컴퓨터의 언어가 한국어예요.")[i]
+    if count and signal in SEEN:
+        return SEEN[signal][i].format(n=count)
+    return FACTS[signal][i] if signal in FACTS else ""
+
+
+def reason(piece, lang):
+    pair = REASONS.get(piece)
+    return pair[1 if lang == "ko" else 0] if pair else ""
+
+
+def offer(entry, lang, trial, evidence="", step=0):
+    """An offer: what changes for the person, what it rests on, and the three answers to it."""
     if lang == "ko" and entry.id in PLAIN_KO:
         terms = TERMS["ko"] if trial else ""
-        return f"이 폴더에서 '{NAMES_KO[entry.id]}' 기능을 켤까요? {PLAIN_KO[entry.id]}{terms} 네 또는 아니요로 답해 주세요."
+        why = f"\n근거: {evidence}" if evidence else ""
+        return (f"이 폴더에서 '{NAMES_KO[entry.id]}' 기능을 켤까요? {PLAIN_KO[entry.id]}{terms}{why}\n"
+                f"'네'라고 하면 켜요. '나중에'라고 하면 {WAITS['ko'][step]} 뒤에 다시 물어볼게요. "
+                "다시 묻지 않으려면 '다시 묻지 마'라고 답해 주세요.")
     description = entry.plain or (entry.instruction if entry.kind == "check" else entry.check)
-    return f"Turn on {entry.id} in this project? {description}{TERMS['en'] if trial else ''} Reply yes or no."
+    why = f"\nWhy: {evidence}" if evidence else ""
+    return (f"Turn on {entry.id} in this project? {description}{TERMS['en'] if trial else ''}{why}\n"
+            f"Reply yes to turn it on, later to be asked again in {WAITS['en'][step]}, or never to stop asking.")
 
 
-def bundle(pieces, lang):
-    """One offer for several protections, one per line: a list in a sentence is read twice."""
+def _quoted(pieces, lang):
+    return ", ".join(f"'{name(p, lang)}'" for p in pieces)
+
+
+def later(pieces, step, lang):
     if lang == "ko":
-        listed = "\n".join("- " + NAMES_KO[p] for p in pieces)
-        return (f"이 폴더에는 버전 기록이 없어서 Claude가 바꾼 파일을 되돌릴 방법이 없어요. "
-                f"아래 기본 설정 {len(pieces)}가지를 켤까요? 네 또는 아니요로 답해 주세요.\n{listed}")
-    listed = "\n".join("- " + p for p in pieces)
-    return (f"This folder has no version history, so a file Claude changed cannot be brought back. "
-            f"Turn on the {len(pieces)} basic settings below? Reply yes or no.\n{listed}")
+        return (f"{_quoted(pieces, lang)} 기능은 {WAITS['ko'][step]} 뒤에 다시 물어볼게요. "
+                "그때 다시 묻지 않으려면 '다시 묻지 마'라고 답해 주세요.")
+    return f"{', '.join(pieces)} will be offered again in {WAITS['en'][step]}. Reply never then to stop the offers."
+
+
+def never(pieces, lang):
+    if lang == "ko":
+        return (f"{_quoted(pieces, lang)} 기능은 다시 묻지 않을게요. "
+                "켜고 싶으면 /harness-trials:review에서 켜 달라고 말해 주세요.")
+    return f"{', '.join(pieces)} will not be offered again. To turn it on, ask for it in /harness-trials:review."
 
 
 def welcome(lang, agent):
@@ -182,9 +272,7 @@ def welcome(lang, agent):
 
 def enabled(pieces, lang):
     if lang == "ko":
-        if len(pieces) == 1:
-            return f"'{NAMES_KO.get(pieces[0], pieces[0])}' 기능을 켰어요."
-        return f"기본 설정 {len(pieces)}가지를 켰어요."
+        return f"{_quoted(pieces, lang)} 기능을 켰어요."
     return f"Enabled {', '.join(pieces)} in this project."
 
 

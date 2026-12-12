@@ -18,7 +18,6 @@ import catalog
 import history
 import locks
 import outbound
-import privacy
 import sheets
 import texts
 
@@ -47,14 +46,6 @@ def xlsx(path, rows, formula_rows=()):
                          '<Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>')
         archive.writestr("xl/sharedStrings.xml", f"<sst {NS}>" + "".join(f"<si><t>{t}</t></si>" for t in shared) + "</sst>")
         archive.writestr("xl/worksheets/sheet1.xml", f"<worksheet {NS}><sheetData>{''.join(xml_rows)}</sheetData></worksheet>")
-
-
-def resident(prefix="800101", sex="1"):
-    """A resident registration number with a valid check digit, so the bare form counts too."""
-    digits = prefix + sex + "23456"
-    weights = (2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 4, 5)
-    check = (11 - sum(int(d) * w for d, w in zip(digits, weights)) % 11) % 10
-    return digits[:6] + "-" + digits[6:] + str(check)
 
 
 class Folder(unittest.TestCase):
@@ -275,42 +266,6 @@ class SendGuard(Folder):
         self.assertIsNone(self.event("PreToolUse", tool_name="mcp__slack__slack_send_message", tool_input={}))
 
 
-class PersonalNumbers(Folder):
-    def test_counting_and_masking(self):
-        number = resident()
-        text = f"{number} {number.replace('-', '')} 4111-1111-1111-1111 1234-5678-9012-3456 2026121212345"
-        self.assertEqual(privacy.count(text), {"resident": 2, "card": 1})
-        masked = privacy.mask(text)
-        self.assertNotIn(number, masked)
-        self.assertIn(number[:8] + "******", masked)
-        self.assertIn("****-****-****-1111", masked)
-
-    def test_files_and_commands(self):
-        clients = self.folder / "clients.csv"
-        clients.write_bytes(f"이름,주민번호\n홍길동,{resident()}\n".encode("cp949"))
-        book = self.folder / "clients.xlsx"
-        xlsx(book, [["이름", "주민번호"], ["홍길동", resident("900101", "2")]])
-        self.assertEqual(privacy.in_file(clients), {"resident": 1, "card": 0})
-        self.assertEqual(privacy.in_file(book)["resident"], 1)
-        self.assertEqual(privacy.shown_files("cat clients.csv | head -3; python3 x.py", self.folder), [clients])
-
-    def test_dispatch_denies_opening_and_flags_output(self):
-        self.enable("personal-id")
-        clients = self.folder / "clients.csv"
-        clients.write_text(f"주민번호\n{resident()}\n")
-        reason = self.denial(self.event("PreToolUse", tool_name="Read", tool_input={"file_path": str(clients)}))
-        self.assertIn("holds 1 resident registration number.", reason)
-        self.assertNotIn(resident(), reason)
-        self.assertTrue(self.denial(self.event("PreToolUse", tool_name="Bash", tool_input={"command": "head clients.csv"})))
-        hint = self.context(self.event("PostToolUse", tool_name="Bash", tool_input={"command": "python3 x.py"},
-                                       tool_response={"stdout": resident()}))
-        self.assertIn("masked values", hint)
-
-    def test_output_with_numbers_is_a_signal_to_offer(self):
-        self.event("PostToolUse", tool_name="Bash", tool_input={"command": "x"}, tool_response={"stdout": resident()})
-        self.assertIn("personal-ids", catalog.signals(self.db, self.scope))
-
-
 class SpreadsheetCheck(Folder):
     def test_a_script_that_drops_rows_and_zeros_is_reported(self):
         self.enable("file-history", "spreadsheet-check")
@@ -366,41 +321,146 @@ class Offers(Folder):
     def setUp(self):
         super().setUp()
         self.db.execute("DELETE FROM metadata WHERE key='welcomed'")
+        many = patch.object(catalog, "WEEKLY_OFFERS", 100)   # these tests offer more often than once a week
+        many.start()
+        self.addCleanup(many.stop)
 
-    def test_first_start_welcomes_and_offers_the_basics_together(self):
+    def asks(self, piece):
+        row = self.db.execute("SELECT declines, until, never FROM catalog_asks WHERE project=? AND piece=?",
+                              (self.scope, piece)).fetchone()
+        return tuple(row) if row else None
+
+    def test_first_start_welcomes_and_offers_one_piece_with_its_evidence(self):
         with patch.dict(os.environ, HARNESS_TRIALS_LANGUAGE="ko"):
             message = catalog.offer(self.db, self.scope, "s1")["systemMessage"]
             self.assertIn("harness-trials가 준비됐어요", message)
-            self.assertIn("기본 설정 5가지", message)
-            for piece in catalog.BASICS:
-                self.assertIn(texts.NAMES_KO[piece], message)
+            self.assertIn("'바뀌기 전 파일 보관' 기능을 켤까요?", message)
+            self.assertIn("근거: 이 폴더에는 Git 같은 버전 기록이 없어요.", message)
+            self.assertIn("Anthropic 문서", message)
+            self.assertIn("'나중에'라고 하면 2시간 뒤에", message)
+            self.assertIn("'다시 묻지 마'", message)
             reply = catalog.answer(self.db, self.scope, "s1", "네")
-        self.assertIn("기본 설정 5가지를 켰어요", reply["systemMessage"])
-        self.assertIn("turned on", reply["hookSpecificOutput"]["additionalContext"])
+        self.assertIn("'바뀌기 전 파일 보관' 기능을 켰어요", reply["systemMessage"])
+        self.assertIn("turned on: file-history", reply["hookSpecificOutput"]["additionalContext"])
         enabled = {r[0] for r in self.db.execute("SELECT piece FROM catalog_choices WHERE enabled=1")}
-        self.assertEqual(enabled, {*catalog.BASICS, "reply-language"})
+        self.assertEqual(enabled, {"file-history"})
         self.assertNotIn("준비됐어요", (catalog.offer(self.db, self.scope, "s2") or {}).get("systemMessage", ""))
 
-    def test_a_folder_with_spreadsheets_gets_the_check_in_the_first_offer(self):
+    def test_later_waits_longer_each_time_and_never_stops_asking(self):
+        now = time.time()
+        waits = []
+        for step, reply in enumerate(("나중에", "아니요", "later", "나중에요", "no")):
+            with patch("time.time", return_value=now):
+                message = catalog.offer(self.db, self.scope, f"s{step}")["systemMessage"]
+                self.assertIn("Turn on file-history", message)
+                self.assertIn(("2 hours", "a day", "a week", "4 weeks", "4 weeks")[step], message)
+                answered = catalog.answer(self.db, self.scope, f"s{step}", reply)
+            declines, until, never = self.asks("file-history")
+            waits.append(round(until - now))
+            self.assertEqual((declines, never), (step + 1, 0))
+            self.assertIn("offered again", answered["hookSpecificOutput"]["additionalContext"])
+            with patch("time.time", return_value=until - 1):
+                held = catalog.offer(self.db, self.scope, f"h{step}") or {}
+                self.assertNotIn("file-history", held.get("systemMessage", ""))
+                catalog.answer(self.db, self.scope, f"h{step}", "never")   # whatever was offered instead
+            now = until + 1
+        self.assertEqual(waits, [2 * 3600, 86400, 7 * 86400, 28 * 86400, 28 * 86400])
+        with patch("time.time", return_value=now):
+            self.assertIn("file-history", catalog.offer(self.db, self.scope, "last")["systemMessage"])
+            self.assertIn("not be offered again", catalog.answer(self.db, self.scope, "last", "다시 묻지 마")["systemMessage"])
+        with patch("time.time", return_value=now + 365 * 86400):
+            self.assertNotIn("file-history", (catalog.offer(self.db, self.scope, "year") or {}).get("systemMessage", ""))
+        self.assertEqual(self.asks("file-history")[2], 1)
+
+    def test_a_prompt_that_ignores_the_offer_puts_it_off_quietly(self):
+        catalog.offer(self.db, self.scope, "s1")
+        self.assertIsNone(catalog.answer(self.db, self.scope, "s1", "엑셀 정리해 줘"))
+        self.assertEqual(self.asks("file-history")[0], 1)
+        self.assertFalse(self.db.execute("SELECT 1 FROM catalog_choices WHERE enabled=1").fetchone())
+
+    def test_an_offer_no_session_answered_counts_as_put_off(self):
+        now = time.time()
+        with patch("time.time", return_value=now):
+            catalog.offer(self.db, self.scope, "closed")
+            # another session soon after does not take the offer the first one may still answer
+            self.assertNotIn("file-history", (catalog.offer(self.db, self.scope, "other") or {}).get("systemMessage", ""))
+        with patch("time.time", return_value=now + 2 * 3600 + 1):
+            catalog.offer(self.db, self.scope, "later-session")
+        self.assertEqual(self.asks("file-history")[0], 1)
+
+    def test_counted_evidence_comes_before_a_fact_about_the_folder(self):
+        for _ in range(3):
+            catalog.operational_signals(self.db, self.scope, {"hook_event_name": "UserPromptSubmit",
+                                                              "prompt": "왜 안 돼? 에러 고쳐 줘"})
+        message = catalog.offer(self.db, self.scope, "s1")["systemMessage"]
+        self.assertIn("Turn on investigation", message)
+        self.assertIn("Why: You asked to fix something broken 3 times.", message)
+
+    def test_commands_bring_the_dangerous_command_offer(self):
+        catalog.operational_signals(self.db, self.scope, {"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                                                          "tool_input": {"command": "ls"}})
+        message = catalog.offer(self.db, self.scope, "s1")["systemMessage"]
+        self.assertIn("Turn on dangerous-command", message)
+        self.assertIn("Claude ran commands here 1 times", message)
+
+    def test_a_busy_registry_costs_the_command_count_not_the_decision(self):
+        self.enable("dangerous-command")
+        self.db.commit()
+        holder = __import__("sqlite3").connect(trials.data_dir() / "trials.sqlite3", timeout=1)
+        holder.execute("BEGIN IMMEDIATE")   # file-history copying a large folder in another process
+        try:
+            event = json.dumps({"session_id": "s1", "hook_event_name": "PreToolUse", "cwd": self.scope,
+                                "tool_name": "Bash", "tool_input": {"command": "git reset --hard"}})
+            started = time.monotonic()
+            run = subprocess.run([shutil.which("python3") or "python3", "-B", str(ROOT / "scripts/app.py"), "hook",
+                                  "catalog"], input=event, capture_output=True, text=True, timeout=60,
+                                 env=dict(os.environ))
+            self.assertIn('"permissionDecision": "deny"', run.stdout)
+            self.assertLess(time.monotonic() - started, 5)
+        finally:
+            holder.rollback()
+            holder.close()
+
+    def test_reply_language_is_not_offered_where_a_reply_language_is_set(self):
+        home = self.root / "claude-home"
+        home.mkdir()
+        shared = self.root / "shared.md"
+        shared.write_text("## Language\n**Replies to the user are Korean** (chat, notes).\n")
+        (home / "CLAUDE.md").write_text(f"# Global\n@{shared}\n")
+        self.db.execute("INSERT OR REPLACE INTO metadata VALUES('typed_language', 'ko')")
+        for piece in ("file-history", "send-guard", "plain-words"):
+            catalog.configure(self.db, self.scope, piece, True)
+        with patch.dict(os.environ, CLAUDE_CONFIG_DIR=str(home), CODEX_HOME=str(home)):
+            self.assertTrue(catalog.reply_language_set(self.scope))
+            self.assertNotIn("reply-language", (catalog.offer(self.db, self.scope, "s1") or {}).get("systemMessage", ""))
+        (home / "CLAUDE.md").write_text("# Global\nKeep commits small.\n")
+        with patch.dict(os.environ, CLAUDE_CONFIG_DIR=str(home), CODEX_HOME=str(home)):
+            self.assertFalse(catalog.reply_language_set(self.scope))
+            (home / "settings.json").write_text(json.dumps({"language": "korean"}))
+            self.assertTrue(catalog.reply_language_set(self.scope))
+            (home / "settings.json").write_text("{}")
+            message = catalog.offer(self.db, self.scope, "s2")["systemMessage"]
+        self.assertIn("reply-language", message)
+
+    def test_a_folder_with_spreadsheets_is_offered_the_check(self):
         (self.folder / "2026").mkdir()
         (self.folder / "2026" / "매입.xlsx").write_bytes(b"x")
+        catalog.configure(self.db, self.scope, "file-history", True)
+        catalog.configure(self.db, self.scope, "send-guard", True)
         message = catalog.offer(self.db, self.scope, "s1")["systemMessage"]
-        self.assertIn("- spreadsheet-check", message)
+        self.assertIn("Turn on spreadsheet-check", message)
+        self.assertIn("This folder holds Excel or CSV files.", message)
         with patch.object(history, "sync_detached") as first_copy:
             reply = app.answered(self.db, {"session_id": "s1", "cwd": self.scope, "prompt": "yes"})
         self.assertIn("spreadsheet-check", reply["systemMessage"])
-        first_copy.assert_called_once_with(self.scope)
+        first_copy.assert_not_called()
 
-    def test_a_git_project_keeps_single_offers(self):
+    def test_a_git_project_starts_with_its_own_pieces(self):
         (self.folder / ".git").mkdir()
         message = catalog.offer(self.db, self.scope, "s1")["systemMessage"]
         self.assertIn("harness-trials is ready", message)
         self.assertIn("Turn on secret-before-push", message)
-
-    def test_a_no_answers_the_whole_bundle(self):
-        catalog.offer(self.db, self.scope, "s1")
-        self.assertIsNone(catalog.answer(self.db, self.scope, "s1", "아니요"))
-        self.assertFalse(self.db.execute("SELECT 1 FROM catalog_choices WHERE enabled=1").fetchone())
+        self.assertIn("Why: This folder keeps its history in Git.", message)
 
     def test_codex_answers_through_its_prompt_hook(self):
         catalog.offer(self.db, self.scope, "s1", agent="codex")
@@ -408,6 +468,25 @@ class Offers(Folder):
         with patch.object(history, "sync_detached") as first_copy:
             self.assertIn("Enabled", app.codex_catalog(self.db, event)["systemMessage"])
         first_copy.assert_called_once_with(self.scope)
+
+    def test_replies(self):
+        cases = {"yes": ("네", "yes", "켜 주세요"), "never": ("다시 묻지 마", "아니요, 다시 묻지 마세요", "그만", "never",
+                                                          "필요 없어요"),
+                 "later": ("나중에", "나중에요", "나중에 다시 물어봐", "later", "not now"), "no": ("아니요", "no", "싫어요"),
+                 None: ("엑셀 정리해 줘", "나중에?", "네 그런데 먼저 이거 해 줘")}
+        for kind, replies in cases.items():
+            for reply in replies:
+                self.assertEqual(texts.reply_kind(reply), kind, reply)
+
+    def test_an_offer_declined_before_this_version_counts_as_one_later(self):
+        self.db.execute("INSERT INTO catalog_offers VALUES(?,?,?,NULL)", (self.scope, "send-guard", 1.0))
+        self.db.execute("INSERT INTO catalog_choices VALUES(?,?,1,NULL)", (self.scope, "personal-id"))
+        self.db.execute("PRAGMA user_version=0")
+        self.db.commit()
+        with trials.database() as db:
+            self.assertEqual(tuple(db.execute("SELECT declines, never FROM catalog_asks WHERE piece='send-guard'")
+                                   .fetchone()), (1, 0))
+            self.assertIsNone(db.execute("SELECT 1 FROM catalog_choices WHERE piece='personal-id'").fetchone())
 
     def test_every_offered_piece_has_korean_words(self):
         for entry in catalog.PIECES:
@@ -450,8 +529,8 @@ class Windows(unittest.TestCase):
                     self.assertTrue(hook["command"].startswith('sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" hook '), event)
                     self.assertEqual(hook["onFailure"], "continue", event)
         matcher = groups["PreToolUse"][0]["matcher"]
-        self.assertIn("Read", matcher.split("|"))
         self.assertIn("mcp__.*", matcher.split("|"))
+        self.assertNotIn("Read", matcher.split("|"))   # only the removed personal-id judged Read and Grep
 
     @unittest.skipIf(not shutil.which("git") or not shutil.which("sh"), "needs git and sh")
     def test_a_crlf_default_checkout_keeps_the_launcher_runnable(self):
@@ -534,38 +613,14 @@ class ReviewFindings(Folder):
         self.event("PreToolUse", tool_name="Write", tool_input={"file_path": str(deep), "content": "after"})
         self.assertEqual(history.versions(self.db, self.scope, str(deep))[0]["kept"], "edit")
 
-    def test_the_id_check_reads_what_a_command_prints(self):
-        pay = self.folder / "급여.csv"
-        pay.write_text(f"이름,번호\n홍길동,{resident()}\n")
-        (self.folder / "notes").mkdir()
-        for command in ('grep -E "홍길동|김철수" 급여.csv', "awk -F, '{print $1; print $2}' 급여.csv", "cat *.csv",
-                        "grep -rn 80 .", "rg 80", "cat < 급여.csv", "env LANG=C cat 급여.csv"):
-            self.assertIn(pay, privacy.shown_files(command, self.folder) or [], command)
-        for command in ("grep -l 80 -r .", "rg -c 80", "python3 x.py > 급여.csv", "python3 x.py | sort -r",
-                        "python3 x.py | rg 80"):
-            self.assertNotIn(pay, privacy.shown_files(command, self.folder) or [], command)
-        self.enable("personal-id")
-        grep = dict(tool_name="Grep", tool_input={"pattern": "80", "output_mode": "content"})
-        self.assertTrue(self.denial(self.event("PreToolUse", **grep)))
-        self.assertIsNone(self.event("PreToolUse", tool_name="Grep", tool_input={"pattern": "80"}))
-        utf16 = self.folder / "list.txt"
-        utf16.write_bytes(("번호 " + resident()).encode("utf-16"))
-        self.assertEqual(privacy.in_file(utf16)["resident"], 1)
-        import zlib
-        stream = zlib.compress(f"BT ({resident()}) Tj ET".encode())
-        pdf = self.folder / "withholding.pdf"
-        pdf.write_bytes(b"%PDF-1.4\n1 0 obj<</Filter/FlateDecode>>stream\n" + stream + b"\nendstream\nendobj\n")
-        self.assertEqual(privacy.in_file(pdf)["resident"], 1)
-
     def test_damaged_files_never_end_a_hook(self):
         broken = self.folder / "old.xlsx"
-        broken.write_bytes(b"PK\x03\x04" + b"\x00" * 30 + resident().encode())
-        self.assertEqual(privacy.in_file(broken)["resident"], 1)
+        broken.write_bytes(b"PK\x03\x04" + b"\x00" * 30)
         self.assertIsNone(sheets.summary_of(b"PK\x03\x04garbage", "old.xlsx"))
-        self.enable("personal-id", "spreadsheet-check")
-        hint = self.context(self.event("PostToolUse", tool_name="Write", tool_input={"file_path": str(broken)},
-                                       tool_response={"stdout": resident()}))
-        self.assertIn("masked values", hint)
+        self.enable("spreadsheet-check")
+        self.prompt("엑셀 정리해 줘")
+        result = self.event("PostToolUse", tool_name="Write", tool_input={"file_path": str(broken)})
+        self.assertNotIn("Traceback", json.dumps(result or {}))
 
     def test_more_send_tools_and_a_retracted_ask(self):
         for name in ("mcp__notion__notion-calendar-create-events", "mcp__x__create_calendar_event",
@@ -747,25 +802,6 @@ class SecondReview(Folder):
         self.assertTrue(reason)
         self.assertIsNone(history.sync(self.db, self.scope))
         self.assertFalse(any(v["deleted"] for v in history.versions(self.db, self.scope)))
-
-    def test_commands_the_id_check_follows_and_the_ordinary_ones_it_allows(self):
-        pay = self.folder / "급여.csv"
-        pay.write_text(f"이름,번호\n홍길동,{resident()}\n")
-        (self.folder / "sub").mkdir()
-        (self.folder / "sub" / "f.csv").write_text(f"{resident()}\n")
-        caught = {"python3 make.py\ncat 급여.csv": "급여.csv", 'grep -E "' + "홍길동|" * 60 + '" 급여.csv': "급여.csv",
-                  "cd sub && cat f.csv": "f.csv", 'for f in *.csv; do head "$f"; done': "급여.csv",
-                  "ls | xargs cat": "급여.csv", "timeout 5 cat 급여.csv": "급여.csv", "{ cat 급여.csv; }": "급여.csv",
-                  "python3 x.py 2> err.log; cat 급여.csv": "급여.csv"}
-        for command, name in caught.items():
-            self.assertIn(name, [p.name for p in privacy.shown_files(command, self.folder) or []], command)
-        allowed = ("cat > summarize.py <<'EOF'\nSOURCE = '급여.csv'\nEOF", "grep -rl 홍길동 .",
-                   "iconv -f cp949 -t utf-8 급여.csv > b.csv", "cat 급여.csv b.csv > all.csv", "grep x 급여.csv | wc -l",
-                   "grep -ic x 급여.csv", "sed -i 's/a/b/' 급여.csv", "python3 x.py | sort -r")
-        for command in allowed:
-            self.assertEqual(privacy.shown_files(command, self.folder), [], command)
-        self.assertEqual(len(privacy.files_under(self.folder, "**/*.csv")), 2)
-        self.assertEqual(len(privacy.files_under(self.folder, "*.{csv,txt}")), 2)
 
     def test_a_file_unknown_at_the_point_is_left_and_named(self):
         a = self.turns("a v1")
