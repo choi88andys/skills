@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -11,8 +12,13 @@ from pathlib import Path
 import basic_rules
 import claims
 import environment
+import history
+import outbound
+import privacy
 import protection
+import sheets
 import subagents
+import texts
 import workflows
 from runner import DAY, held_out
 
@@ -24,7 +30,7 @@ class Entry:
     id: str
     kind: str
     category: str
-    effect: str  # safety, computed, or a session outcome understood by trials.py
+    effect: str  # safety, computed, setting, or a session outcome understood by trials.py
     detector: str
     check: str
     instruction: str
@@ -34,9 +40,61 @@ class Entry:
 
     @property
     def trial(self):
-        return self.effect not in ("computed", "safety")
+        return self.effect not in ("computed", "safety", "setting")
 
 
+SHEETS_INSTRUCTION = (
+    "When you change a spreadsheet: keep the original file and write the result to a new file; read "
+    "columns of codes and of registration, phone, account or card numbers as text, so leading zeros and "
+    "digits after the 15th survive; read a Korean CSV as utf-8-sig or cp949 and write a CSV for Excel as "
+    "utf-8-sig; keep an upload template's columns, their order and its date format; when done, tell the "
+    "user the row count and the totals of amount columns before and after.")
+PLAIN_INSTRUCTION = (
+    "The user does not write code and may be new to this tool. Explain in plain words, without commands, "
+    "file paths or technical terms unless they ask, and explain a term you must use. Run commands yourself "
+    "instead of asking the user to. Change things in small steps and say what changed. When a feature "
+    "would help right now, mention it in one sentence: going back (Esc twice in Claude Code, or asking to "
+    "restore files when file-history is on), /clear in Claude Code or /new in Codex before an unrelated "
+    "task, or keeping a standing instruction in CLAUDE.md or AGENTS.md.")
+LANGUAGES = {"ko": "Korean", "ja": "Japanese", "zh": "Chinese"}
+UNDO = re.compile(r"되돌려|되돌리|원래대로|원상\s*복구|복구|복원|이전\s*버전|예전\s*버전|날아갔|지워졌|사라졌"
+                  r"|\b(?:undo|restore|revert|roll\s*back)\b", re.IGNORECASE)
+SHEET_WORDS = re.compile(r"엑셀|스프레드시트|시트|전표|거래\s*내역|통장|카드\s*내역|매입|매출|원장|"
+                         r"\b(?:xlsx?|csv|tsv|excel|spreadsheets?)\b", re.IGNORECASE)
+NEW_PIECES = (
+    Entry("file-history", "hook", "safety", "safety", "nogit",
+          "Before each prompt, copy the files of a folder without Git that changed since their last copy, "
+          "and copy a file before an edit tool changes it. Restore one version or undo the last prompts; "
+          "a restore keeps the current content first. Copies stay on this computer for 30 days.", "",
+          plain="Before each message, files that changed in this folder are kept on this computer, so you can "
+                "ask Claude to put back a file it changed."),
+    Entry("send-guard", "hook", "safety", "safety", "nogit",
+          "Deny a connector tool that sends, posts, replies, comments, invites or shares, unless the user's "
+          "latest message asks for a send or says yes right after Claude asked to send.", "",
+          plain="A chat message, mail, comment or invitation that other people receive is sent only when your "
+                "latest message says to send it. Until then Claude shows you the draft."),
+    Entry("personal-id", "hook", "safety", "safety", "personal-ids",
+          "Deny opening or printing a file that holds resident registration or card numbers, and tell Claude "
+          "when tool output showed some, so it masks them from then on.", "",
+          plain="Claude does not open a file with resident registration or card numbers as it is, and works "
+                "with the numbers masked. It cannot catch every case."),
+    Entry("spreadsheet-check", "hook", "verification", "computed", "spreadsheets",
+          "After a tool changes an xlsx, csv or tsv file, report its rows and amount totals before and after, "
+          "lost leading zeros, ID columns stored as numbers, changed columns, broken Korean text, a CSV Excel "
+          "will misread, and formulas replaced by values.", SHEETS_INSTRUCTION,
+          plain="When Claude changes an Excel or CSV file, it checks at once for missing rows, lost leading "
+                "zeros and Korean text that Excel would show broken."),
+    Entry("reply-language", "hook", "communication", "setting", "other-language",
+          "With each prompt written in Korean, Japanese or Chinese, tell Claude to reply and to write documents "
+          "in that language.", "",
+          plain="Claude writes its replies and your documents in the language you write in."),
+    Entry("plain-words", "rule", "communication", "reasks", "nogit",
+          "Count sessions with a request for another explanation.", PLAIN_INSTRUCTION,
+          plain="Claude explains without commands or technical terms, and mentions a feature when it would "
+                "help you."),
+)
+# Offered together, once, in a folder without Git: protections that hold before anything goes wrong.
+BASICS = ("file-history", "send-guard", "dangerous-command", "personal-id")
 ANSWER = Entry("answer-first", "rule", "communication", "reasks", "reasks",
                "Count sessions with a request for another explanation.",
                "Lead with the answer in one plain sentence, then give supporting details.",
@@ -69,7 +127,7 @@ PIECES = (
     Entry("investigation", "skill", "verification", "handbacks", "debugging",
           "Test a root-cause hypothesis before editing and verify the original symptom.", workflows.INVESTIGATION,
           plain="When something is broken, Claude confirms the cause before changing anything, then checks that the original problem is gone."),
-    Entry("unbacked-claims", "hook", "verification", "safety", "install",
+    Entry("unbacked-claims", "hook", "verification", "safety", "git",
           "At the end of a turn, find a reply that says tests or CI passed, or promises later work, with "
           "nothing in the turn behind it. It only records until you turn blocking on.", "",
           plain="Notes a reply that says tests passed or promises later work when nothing Claude did backs it. It only takes notes until you ask it to stop such replies."),
@@ -81,6 +139,7 @@ PIECES = (
           "Stop a subagent from committing, pushing, merging, or writing a pull request, issue or release; "
           "the main session does that after reading its report. Claude Code only.", "",
           plain="A helper that Claude starts cannot save, publish or post anything; Claude does that after reading what the helper found. Claude Code only."),
+    *NEW_PIECES,
     ANSWER,
 )
 # Pieces a Codex hook cannot run: it cannot read a subagent's task or tell which subagent ran a command.
@@ -92,7 +151,7 @@ BASIC = tuple(Entry(key, "check", "basic rules", "computed", key,
               for key, instruction in basic_rules.RULES.items())
 ENTRIES = {entry.id: entry for entry in (*PIECES, *BASIC)}
 
-SCHEMA = workflows.SCHEMA + """
+SCHEMA = workflows.SCHEMA + history.SCHEMA + """
 CREATE TABLE IF NOT EXISTS catalog_checks (
     project TEXT, piece TEXT, baseline INTEGER, latest INTEGER, PRIMARY KEY(project,piece));
 CREATE TABLE IF NOT EXISTS catalog_signals(project TEXT, signal TEXT, PRIMARY KEY(project,signal));
@@ -134,7 +193,7 @@ def describe(db, scope):
         row = states.get(entry.id)
         enabled = bool(row and row["enabled"] and (row["choice"] == "keep" or
                        row["state"] not in ("worse", "no effect", "restored")))
-        item = {**asdict(entry), "enabled": enabled, "always_loaded_tokens": 0}
+        item = {**asdict(entry), "enabled": enabled, "always_loaded_tokens": 0, "name_ko": texts.NAMES_KO.get(entry.id)}
         if entry.id in MODAL:
             # What the check recorded here, so a user can judge the observe records before blocking.
             item["mode"] = modes.get(entry.id, "observe")
@@ -198,6 +257,11 @@ def signals(db, scope):
     result.update(r[0] for r in db.execute("SELECT signal FROM catalog_signals WHERE project=?", (scope,)))
     if (Path(scope) / ".git").exists():
         result.add("git")
+    else:
+        result.add("nogit")
+    typed = db.execute("SELECT value FROM metadata WHERE key='typed_language'").fetchone()
+    if texts.language(db) == "ko" or (typed and typed[0] in LANGUAGES):
+        result.add("other-language")
     if any((Path(scope) / name).is_file() for name in ("AGENTS.md", "CLAUDE.md", ".claude/CLAUDE.md")):
         result.add("instructions")
     if latest:
@@ -205,20 +269,53 @@ def signals(db, scope):
     return result
 
 
-def offer(db, scope, session):
+def offer(db, scope, session, agent="claude"):
+    """The session-start message: a first-run welcome on this computer, then at most one offer.
+    In a folder without Git the basic protections come as one offer, since one at a time they would
+    take weeks to arrive."""
     if not session:
         return
     if not db.in_transaction:
         db.execute("BEGIN IMMEDIATE")
+    lang = texts.language(db)
+    greeting = None
+    if not db.execute("SELECT 1 FROM metadata WHERE key='welcomed'").fetchone():
+        db.execute("INSERT INTO metadata VALUES('welcomed', ?)", (time.time(),))
+        greeting = texts.welcome(lang, agent)
+    text = "\n\n".join(filter(None, (greeting, _offer(db, scope, session, lang, agent))))
+    return {"systemMessage": text} if text else None
+
+
+def bundle_for(matches):
+    pieces = list(BASICS)
+    if "spreadsheets" in matches:
+        pieces.append("spreadsheet-check")
+    if "other-language" in matches:
+        pieces.append("reply-language")
+    return pieces
+
+
+def _offer(db, scope, session, lang, agent):
     now = time.time()
-    count, = db.execute("SELECT count(*) FROM catalog_offers WHERE offered>?", (now - 7 * DAY,)).fetchone()
+    # A bundle is one offer: its rows share one instant.
+    count, = db.execute("SELECT count(DISTINCT offered) FROM catalog_offers WHERE offered>?", (now - 7 * DAY,)).fetchone()
     if count >= WEEKLY_OFFERS:
-        return
+        return None
     known = {r[0] for r in db.execute("""SELECT piece FROM catalog_choices WHERE project=?
                   UNION SELECT piece FROM catalog_offers WHERE project=?""", (scope, scope))}
     matches = signals(db, scope)
+    skip = CLAUDE_ONLY if agent == "codex" else ()
+    if "nogit" in matches:
+        if "spreadsheets" not in matches and sheets.present(scope):
+            db.execute("INSERT OR IGNORE INTO catalog_signals VALUES(?,?)", (scope, "spreadsheets"))
+            matches.add("spreadsheets")
+        pieces = [p for p in bundle_for(matches) if p not in known and p in ENTRIES]
+        if len(pieces) >= 2:
+            for piece in pieces:
+                db.execute("INSERT INTO catalog_offers VALUES(?,?,?,?)", (scope, piece, now, session))
+            return texts.bundle(pieces, lang)
     for entry in ENTRIES.values():
-        if entry.id in known or entry.detector not in matches:
+        if entry.id in known or entry.id in skip or entry.detector not in matches:
             continue
         if entry.id in basic_rules.TERMINAL and not (environment.cjk_locale() or "broken-glyphs" in matches):
             continue
@@ -226,23 +323,30 @@ def offer(db, scope, session):
             WHERE c.project=? AND c.enabled=1 AND t.state='running' AND t.choice IS NULL""", (scope,)).fetchone():
             continue
         db.execute("INSERT INTO catalog_offers VALUES(?,?,?,?)", (scope, entry.id, now, session))
-        description = entry.plain or (entry.instruction if entry.kind == "check" else entry.check)
-        terms = (" Claude uses it in about four of five sessions to compare, and turns it off by itself"
-                 " after four weeks without a clear improvement." if entry.trial else "")
-        return {"systemMessage": f"Turn on {entry.id} in this project? {description}{terms} Reply yes or no."}
+        return texts.offer(entry, lang, entry.trial)
+    return None
 
 
 def answer(db, scope, session, prompt):
-    row = db.execute("SELECT piece FROM catalog_offers WHERE project=? AND session=?",
-                     (scope, session)).fetchone()
-    if not row:
+    """A yes to the offer shown at this session's start turns its pieces on. Only the first prompt
+    after the offer counts, so a later "yes" to something else cannot turn anything on."""
+    rows = db.execute("SELECT piece FROM catalog_offers WHERE project=? AND session=?", (scope, session)).fetchall()
+    if not rows:
         return
     db.execute("UPDATE catalog_offers SET session=NULL WHERE project=? AND session=?", (scope, session))
-    if prompt.strip().casefold() in ("yes", "네", "예", "응"):
-        if row["piece"] == "test-outcomes":
-            return {"systemMessage": "Choose a foreground test command with /harness-trials:review to enable test verification."}
-        configure(db, scope, row["piece"], True)
-        return {"systemMessage": f"Enabled {row['piece']} in this project."}
+    if not texts.YES.match(prompt.strip()):
+        return
+    lang = texts.language(db)
+    pieces = [r["piece"] for r in rows]
+    if pieces == ["test-outcomes"]:
+        return {"systemMessage": texts.choose_test(lang)}
+    turned = [p for p in pieces if p != "test-outcomes"]
+    for piece in turned:
+        configure(db, scope, piece, True)
+    return {"systemMessage": texts.enabled(turned, lang),
+            "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext":
+                "This reply answered the harness-trials offer shown at the session start and turned on: "
+                + ", ".join(turned) + ". Acknowledge it in one short sentence in the user's language."}}
 
 
 def assigned(db, scope, entry, session):
@@ -262,20 +366,123 @@ BROKEN_GLYPHS = re.compile(r"(글자가?\s*깨|문자가?\s*깨|깨져\s*(보|�
 def operational_signals(db, scope, event):
     name = event.get("hook_event_name")
     prompt = event.get("prompt") or ""
+    tool = event.get("tool_name")
     matches = []
     if name == "PreCompact":
         matches.append("compact")
-    elif name == "PreToolUse" and event.get("tool_name") == "Agent":
+    elif name == "PreToolUse" and tool == "Agent":
         matches.append("subagents")   # the subagent pieces are offered once this project uses one
     elif name == "UserPromptSubmit":
+        texts.remember(db, prompt)
         if workflows.BUG.search(prompt):
             matches.append("debugging")
         if BROKEN_GLYPHS.search(prompt):
             matches.append("broken-glyphs")
         if workflows.COMMIT.search(prompt):
             matches.append("commit")
+        if SHEET_WORDS.search(prompt):
+            matches.append("spreadsheets")
+    elif name == "PostToolUse":
+        # The privacy piece is offered once numbers it would have kept out reached the conversation.
+        if privacy.total(privacy.count(privacy.output_text(event)[:2_000_000])):
+            matches.append("personal-ids")
+        path = (event.get("tool_input") or {}).get("file_path") or ""
+        if Path(path).suffix.lower() in sheets.SUFFIXES:
+            matches.append("spreadsheets")
     for signal in matches:
         db.execute("INSERT OR IGNORE INTO catalog_signals VALUES(?,?)", (scope, signal))
+
+
+APP = (Path(__file__).resolve().parent / "app.py").as_posix()
+
+
+def history_hint(scope):
+    run = f'"{Path(sys.executable).as_posix()}" -X utf8 -B "{APP}" history'
+    where = f'--project "{Path(scope).as_posix()}"'
+    return (f"file-history keeps earlier versions of the files in this folder. To put every file back as it was "
+            f"before your last turn, run: {run} undo {where} (add --steps 2 to go two prompts back). To list kept "
+            f"versions: {run} list {where} [--file PATH]. To restore one: {run} restore VERSION {where}. A restore "
+            "keeps the current content first, so it can be undone too. Tell the user in plain words which files "
+            "you restored.")
+
+
+def language_hint(typed):
+    lang = LANGUAGES[typed]
+    return (f"The user writes {lang}. Reply in {lang}, and write documents for the user in {lang} unless they "
+            "ask for another language. Keep code, commands, file names and quoted text as they are.")
+
+
+def _relative(scope, path):
+    try:
+        return Path(path).resolve().relative_to(Path(scope)).as_posix()
+    except (OSError, ValueError):
+        return Path(path).name
+
+
+def _sheet_files(scope):
+    found = history.walk(scope, 1.5)
+    if found is None:
+        return None
+    return {rel: [stat.st_mtime_ns, stat.st_size] for rel, _, stat in found
+            if stat and Path(rel).suffix.lower() in sheets.SUFFIXES}
+
+
+def sheet_check(db, scope, sid, event):
+    """Facts about the spreadsheets one tool call changed, against their content when the prompt
+    arrived (kept by file-history when it is on), as one hint; None when none changed."""
+    tool = event.get("tool_name")
+    data = event.get("tool_input") or {}
+    targets = []
+    if tool in protection.EDIT_TOOLS:
+        path = data.get("file_path") or data.get("notebook_path")
+        if path and Path(path).suffix.lower() in sheets.SUFFIXES:
+            targets.append(Path(event.get("cwd") or scope) / path)
+    elif tool == "Bash":
+        # No baseline: this session's folder was too large to scan within budget, so skip the walk.
+        baseline = workflows.get(db, scope, sid, "sheet-baseline")
+        if baseline is None:
+            return None
+        now = _sheet_files(scope)
+        if now is None:
+            workflows.put(db, scope, sid, "sheet-baseline", None)
+            return None
+        workflows.put(db, scope, sid, "sheet-baseline", now)
+        targets = [Path(scope) / rel for rel in sorted(r for r, mark in now.items() if baseline.get(r) != mark)[:5]]
+    lines = []
+    for target in targets:
+        after = sheets.summary(target)
+        if after is None:
+            continue
+        relative = _relative(scope, target)
+        kept = history.before_turn(db, scope, relative)
+        before = sheets.summary_of(kept, relative) if kept is not None else None
+        lines.append("- " + relative + ": " + " | ".join(sheets.totals(after, before)))
+        found = sheets.findings(relative, after, before)
+        lines += ["  - " + sentence for _, sentence in found]
+        for kind, _ in found or [("checked", "")]:
+            record(db, scope, "spreadsheet-check", kind if kind == "checked" else "found:" + kind)
+    if not lines:
+        return None
+    return ("Spreadsheet check after this step (before = when the user's latest message arrived):\n" + "\n".join(lines) +
+            "\nTell the user these numbers in plain words, and fix any change they did not ask for.")
+
+
+def id_check(event):
+    """A denial reason when a tool would show Claude a file holding resident registration or card numbers."""
+    tool = event.get("tool_name")
+    data = event.get("tool_input") or {}
+    cwd = event.get("cwd") or "."
+    if tool == "Read" and data.get("file_path"):
+        files = [Path(cwd) / data["file_path"]]
+    elif tool == "Bash":
+        files = privacy.shown_files(data.get("command") or "", cwd)
+    else:
+        return None
+    for path in files:
+        counts = privacy.in_file(path)
+        if privacy.total(counts):
+            return privacy.READ_REASON.format(what=privacy.described(counts))
+    return None
 
 
 def merge_base(scope):
@@ -343,6 +550,15 @@ def dispatch(db, event, skip=()):
                 reason = subagents.persist_check(event)
             if tool in protection.EDIT_TOOLS and piece == "protected-write":
                 reason = protection.protected_write(event, scope)
+            if tool in protection.EDIT_TOOLS and piece == "file-history":
+                data = event.get("tool_input") or {}
+                target = data.get("file_path") or data.get("notebook_path")
+                if target and history.keep_target(db, scope, Path(event.get("cwd") or scope) / target):
+                    record(db, scope, piece, "kept")
+            if piece == "personal-id":
+                reason = id_check(event)
+            if piece == "send-guard":
+                reason = outbound.check(db, scope, sid, tool)
             if reason:
                 record(db, scope, piece, "block")
                 return {"hookSpecificOutput": {"hookEventName": name, "permissionDecision": "deny",
@@ -389,9 +605,38 @@ def dispatch(db, event, skip=()):
                 if name == "PreCompact":
                     return hint
                 hints.append(hint)
+        if name == "PostToolUse" and piece == "personal-id":
+            counts = privacy.count(privacy.output_text(event)[:2_000_000])
+            if privacy.total(counts):
+                hints.append(privacy.SHOWN_HINT.format(what=privacy.described(counts)))
+                record(db, scope, piece, "shown")
+        if name == "PostToolUse" and piece == "spreadsheet-check":
+            hint = sheet_check(db, scope, sid, event)
+            if hint:
+                hints.append(hint)
         if name == "UserPromptSubmit":
             prompt = event.get("prompt") or ""
-            if (piece == ANSWER.id or (piece == "commit-review" and workflows.COMMIT.search(prompt)) or
+            if piece == "file-history":
+                if history.sync(db, scope):
+                    record(db, scope, piece, "kept")
+                if UNDO.search(prompt):
+                    hints.append(history_hint(scope))
+            if piece == "send-guard":
+                outbound.remember(db, scope, sid, event)
+            if piece == "spreadsheet-check":
+                # One scan per prompt; a folder that once proved too large stays unscanned this session.
+                if not workflows.get(db, scope, sid, "sheet-too-large"):
+                    found = _sheet_files(scope)
+                    workflows.put(db, scope, sid, "sheet-baseline", found)
+                    if found is None:
+                        workflows.put(db, scope, sid, "sheet-too-large", True)
+                if SHEET_WORDS.search(prompt) and not workflows.get(db, scope, sid, "sheet-instructed"):
+                    workflows.put(db, scope, sid, "sheet-instructed", True)
+                    hints.append(SHEETS_INSTRUCTION)
+                    record(db, scope, piece, "shown")
+            if piece == "reply-language" and texts.written(prompt) in LANGUAGES:
+                hints.append(language_hint(texts.written(prompt)))
+            if (piece in (ANSWER.id, "plain-words") or (piece == "commit-review" and workflows.COMMIT.search(prompt)) or
                     (piece == "investigation" and workflows.BUG.search(prompt))):
                 if assigned(db, scope, entry, sid):
                     hint = workflows.commit_review(scope) if piece == "commit-review" else entry.instruction

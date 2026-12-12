@@ -12,6 +12,8 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+# The words people read follow their language; the tests read English unless a test asks otherwise.
+os.environ["HARNESS_TRIALS_LANGUAGE"] = "en"
 import app
 import metrics
 import runner

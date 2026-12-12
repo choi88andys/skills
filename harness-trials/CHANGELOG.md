@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.5.0 (2026-12-12)
+
+Pieces for people who work on files in a folder without Git, such as spreadsheets exported from accounting software or documents, in Claude Code or Codex in a terminal.
+
+- `file-history`: before each prompt, copy the folder's files that changed since their last copy, and copy a file before an edit tool changes it. `history undo` puts every file back as it was before the last prompt (`--steps N` goes further) and leaves files created since then in place; `history restore VERSION` puts one back; each restore keeps the current content first. Copies stay in the plugin's folder on this computer for 30 days, at most 2 GB per folder. The home folder, a drive root, or a folder past 20,000 files or 3 seconds of scanning keeps only the files edit tools change. Why: Claude Code's rewind does not restore a file that only Bash commands changed, and Codex has no undo.
+- `send-guard`: a connector tool that sends, posts, replies, comments, invites or shares is denied unless the latest prompt asks for a send, or says yes right after Claude asked whether to send; Claude shows the draft instead. People approve 93% of permission prompts (Anthropic, Claude Code auto mode), so a dialog does not hold this boundary.
+- `personal-id`: opening or printing a file that holds Korean resident registration numbers or card numbers is denied, with the way to work on it through a script that prints only counts, totals or masked values; tool output that showed such numbers tells Claude to mask them from then on. A resident number needs a valid date, and as 13 bare digits a valid check digit; a card number needs four groups and a valid Luhn digit. Numbers in images and scanned PDFs are not seen.
+- `spreadsheet-check`: after a tool changes an xlsx, xlsm, csv or tsv file, Claude gets its rows and amount totals before and after (before from file-history's copy), and is told of lost leading zeros, ID columns stored as numbers, changed columns, broken Korean text, a UTF-8 CSV without a byte order mark (Excel misreads it) and formulas replaced by values. Read with the standard library only.
+- `reply-language`: with each prompt written in Korean, Japanese or Chinese, Claude is told to reply and write documents in that language.
+- `plain-words`: a trial, judged by re-asks, of telling Claude that the user does not write code, with a one-sentence mention of undo, `/clear` or `/new`, and the instruction file when one would help.
+- The first session start on a computer shows a short welcome. In a folder without Git, file-history, send-guard, dangerous-command and personal-id are offered together as one offer, with spreadsheet-check when the folder holds spreadsheets and reply-language for a person who writes another language than English. A yes turns them all on and starts file-history's first copy in the background.
+- Offers, confirmations, the welcome and verdict notices are in Korean for a person who writes Korean or whose system language is Korean. A yes may be `네`, `응`, `ㅇㅇ` or `켜 주세요`.
+- Codex shows the welcome and offers as a warning line at a session start and takes the answer in its prompt hook. Its PreToolUse hook now covers connector tools.
+- Windows: Claude Code runs every hook through `scripts/run.sh`, which uses `py -3` or `python` when `python3` is the Microsoft Store shortcut, remembers the choice, and asks for Python 3.9 once at a session start when none works. Hooks read and write UTF-8, file locks use `msvcrt`, and every hook sets `onFailure: continue`, so a missing Python never blocks a tool call. Codex on Windows is not supported yet.
+- `unbacked-claims` is offered only in Git projects.
+
 ## 0.4.1 (2026-12-12)
 
 - Add `GUIDE.md` for people who use Claude Code but do not write code: installing from the Claude Code window, what to say, the pieces that help without code, how a trial decides, what stays on the computer and how to remove it. The README links it at the top.

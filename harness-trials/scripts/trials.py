@@ -1,6 +1,5 @@
 """Local registry, end-of-session outcomes and once-per-day sequential decisions."""
 import difflib
-import fcntl
 import hashlib
 import json
 import math
@@ -17,6 +16,8 @@ from pathlib import Path
 
 from metrics import METRICS, counts, headless, records
 from catalog import SCHEMA as CATALOG_SCHEMA
+import locks
+from environment import data_dir
 from runner import DATABASE, DAY, DURATION
 
 ALPHA = 0.05
@@ -49,11 +50,6 @@ CREATE TABLE IF NOT EXISTS safety (
     piece TEXT PRIMARY KEY, command TEXT UNIQUE NOT NULL, ledger TEXT, rule TEXT
 );
 """
-
-
-def data_dir():
-    base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-    return Path(os.environ.get("HARNESS_TRIALS_HOME") or base / "harness-trials").expanduser().resolve()
 
 
 @contextmanager
@@ -174,8 +170,7 @@ def enroll(db, args):
     managed settings file is not edited: the result carries the change to make through the
     repository that manages it, and the trial starts on each machine once that change is live."""
     source, managed = settings_source(args.settings)
-    with (data_dir() / "settings.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with locks.exclusive(data_dir() / "settings.lock"):
         original = source.read_bytes()
         config = json.loads(original)
         wrapper = wrapped_command(args.piece, args.command, args.metric)
@@ -343,8 +338,7 @@ def restore(db, piece):
     """Remove only our exact wrapper, retaining independent edits to the surrounding settings. A
     managed file gets the reverse change to apply through its repository; the trial ends here
     at once, and a restored trial's runner always runs the original command meanwhile."""
-    with (data_dir() / "settings.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with locks.exclusive(data_dir() / "settings.lock"):
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT * FROM trials WHERE piece=?", (piece,)).fetchone()
         if not row:

@@ -5,13 +5,15 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -B \"${CLAUDE_PLUGIN_ROOT}/scripts/app.py\" hook start"
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook start",
+            "onFailure": "continue"
           },
           {
             "type": "command",
-            "command": "python3 -B \"${CLAUDE_PLUGIN_ROOT}/scripts/app.py\" hook background",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook background",
             "async": true,
-            "timeout": 600
+            "timeout": 600,
+            "onFailure": "continue"
           }
         ]
       },
@@ -19,8 +21,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -B \"${CLAUDE_PLUGIN_ROOT}/scripts/app.py\" hook catalog",
-            "timeout": 45
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook catalog",
+            "timeout": 45,
+            "onFailure": "continue"
           }
         ],
         "matcher": "compact"
@@ -31,7 +34,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -B \"${CLAUDE_PLUGIN_ROOT}/scripts/app.py\" hook end"
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook end",
+            "onFailure": "continue"
           }
         ]
       }
@@ -42,7 +46,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -B \"${CLAUDE_PLUGIN_ROOT}/scripts/app.py\" hook permission"
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook permission",
+            "onFailure": "continue"
           }
         ]
       }
@@ -52,11 +57,13 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -B \"${CLAUDE_PLUGIN_ROOT}/scripts/app.py\" hook reply"
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook reply",
+            "onFailure": "continue"
           },
           {
             "type": "command",
-            "command": "python3 -B \"${CLAUDE_PLUGIN_ROOT}/scripts/app.py\" hook catalog"
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook catalog",
+            "onFailure": "continue"
           }
         ]
       }
@@ -66,11 +73,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -B \"${CLAUDE_PLUGIN_ROOT}/scripts/app.py\" hook catalog",
-            "timeout": 45
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook catalog",
+            "timeout": 45,
+            "onFailure": "continue"
           }
         ],
-        "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit|Agent"
+        "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit|Agent|Read|mcp__.*"
       }
     ],
     "PostToolUse": [
@@ -78,8 +86,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -B \"${CLAUDE_PLUGIN_ROOT}/scripts/app.py\" hook catalog",
-            "timeout": 45
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook catalog",
+            "timeout": 45,
+            "onFailure": "continue"
           }
         ]
       }
@@ -89,8 +98,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -B \"${CLAUDE_PLUGIN_ROOT}/scripts/app.py\" hook catalog",
-            "timeout": 45
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook catalog",
+            "timeout": 45,
+            "onFailure": "continue"
           }
         ],
         "matcher": "Bash"
@@ -101,8 +111,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -B \"${CLAUDE_PLUGIN_ROOT}/scripts/app.py\" hook catalog",
-            "timeout": 45
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook catalog",
+            "timeout": 45,
+            "onFailure": "continue"
           }
         ]
       }
@@ -112,8 +123,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -B \"${CLAUDE_PLUGIN_ROOT}/scripts/app.py\" hook catalog",
-            "timeout": 45
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook catalog",
+            "timeout": 45,
+            "onFailure": "continue"
           }
         ]
       }
