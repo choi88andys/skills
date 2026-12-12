@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1 (2026-12-12)
+
+- Add `GUIDE.md` for people who use Claude Code but do not write code: installing from the Claude Code window, what to say, the pieces that help without code, how a trial decides, what stays on the computer and how to remove it. The README links it at the top.
+- A session-start offer now says what changes for the person, from each piece's new `plain` line, instead of how the piece works. `catalog list` carries the same line.
+- A verdict notice says what the trial found and what happened to the piece, for example "it helped, so it stays on" or "no clear difference after the trial, so it is now off".
+- The review skill answers people who do not write code in everyday words: what changes for them, no command names, paths or statistics unless asked, the commands run for them, and pieces that need no Git project first.
+
 ## 0.4.0 (2026-12-10)
 
 - Add `subagent-questions`: a subagent task that lacks it gets one sentence telling the subagent to stop and return the question when a judgment call needs you, instead of choosing for you, and the main session is told what such a reply means. The task is changed in place, so the call is never refused. On a spec with two conflicting values, two of three subagents led with a guessed value without the sentence; with it, all three returned the question.

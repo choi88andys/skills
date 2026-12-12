@@ -25,7 +25,11 @@ class CatalogTest(unittest.TestCase):
             self.assertIsNone(catalog.dispatch(db, self.event))
             db.execute("INSERT INTO snapshots VALUES('2026-01-01',?)", (json.dumps({"reasks": 3}),))
             with patch.dict(catalog.ENTRIES, {catalog.ANSWER.id: catalog.ANSWER}, clear=True):
-                self.assertIn("answer-first", catalog.offer(db, self.scope, "one")["systemMessage"])
+                offered = catalog.offer(db, self.scope, "one")["systemMessage"]
+            # The offer says what changes for the person, not how the piece works.
+            self.assertIn("answer-first", offered)
+            self.assertIn(catalog.ANSWER.plain, offered)
+            self.assertNotIn(catalog.ANSWER.check, offered)
             self.assertIsNone(catalog.answer(db, self.scope, "other", "yes"))
             self.assertIn("Enabled", catalog.answer(db, self.scope, "one", "yes")["systemMessage"])
             self.assertIsNone(catalog.answer(db, self.scope, "one", "yes"))
@@ -51,3 +55,19 @@ class CatalogTest(unittest.TestCase):
                 self.assertIsNone(app.execute(argparse.Namespace(action="hook", event="start"), db))
             db.commit()
             self.assertIsNone(catalog.answer(db, self.scope, "one", "yes"))
+
+
+class PlainWords(unittest.TestCase):
+    def test_every_piece_says_what_changes_for_the_person(self):
+        for entry in catalog.PIECES:
+            self.assertTrue(entry.plain, entry.id)
+            self.assertNotIn("diff", entry.plain, entry.id)
+            self.assertNotIn("checkout", entry.plain, entry.id)
+
+    def test_catalog_list_carries_the_plain_line(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.dict(os.environ, HARNESS_TRIALS_HOME=str(Path(tmp) / "state")):
+            with trials.database() as db:
+                listed = {item["id"]: item for item in catalog.describe(db, catalog.project(tmp))}
+        self.assertEqual(listed["compaction-checkpoint"]["plain"], catalog.ENTRIES["compaction-checkpoint"].plain)
+
