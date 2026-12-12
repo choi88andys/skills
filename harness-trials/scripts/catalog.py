@@ -28,6 +28,9 @@ class Entry:
     detector: str
     check: str
     instruction: str
+    # What changes for the person using Claude, in words that need no coding background. The
+    # offer at a session start shows it, and `catalog list` carries it for the review skill.
+    plain: str = ""
 
     @property
     def trial(self):
@@ -36,35 +39,48 @@ class Entry:
 
 ANSWER = Entry("answer-first", "rule", "communication", "reasks", "reasks",
                "Count sessions with a request for another explanation.",
-               "Lead with the answer in one plain sentence, then give supporting details.")
+               "Lead with the answer in one plain sentence, then give supporting details.",
+               plain="Claude starts each reply with the answer in one plain sentence, then the details.")
 PIECES = (
     Entry("secret-before-push", "hook", "safety", "safety", "git",
-          "Check outgoing Git history for recognizable credentials before a push.", ""),
+          "Check outgoing Git history for recognizable credentials before a push.", "",
+          plain="Before your work is sent to a shared server, it is checked for passwords and keys it can recognize, and the send stops if one is found."),
     Entry("dangerous-command", "hook", "safety", "safety", "install",
-          "Stop recognized destructive shell operations and suspicious outgoing transfers.", ""),
+          "Stop recognized destructive shell operations and suspicious outgoing transfers.", "",
+          plain="A recognized command that would delete work beyond recovery, or send your files off the computer, is stopped before it runs."),
     Entry("protected-write", "hook", "concurrent work", "safety", "git",
-          "Block edits on the default, main, master and develop branches.", ""),
+          "Block edits on the default, main, master and develop branches.", "",
+          plain="Claude does not edit the main line of a project (main, master, develop), so unfinished work never lands there by accident."),
     Entry("main-checkout", "hook", "concurrent work", "safety", "git",
-          "Keep a primary protected checkout on its branch during branch switches.", ""),
+          "Keep a primary protected checkout on its branch during branch switches.", "",
+          plain="Your main project folder stays on its main line, so switching tasks never leaves it on half-done work."),
     Entry("test-outcomes", "hook", "verification", "safety", "git",
-          "Require a successful run of your chosen test command after project changes.", ""),
+          "Require a successful run of your chosen test command after project changes.", "",
+          plain="After changing the project, Claude runs your tests and sees them pass before it says the work is done."),
     Entry("instruction-change", "hook", "context", "reasks", "instructions",
-          "Compare loaded instructions with their current files and flag changes.", ""),
+          "Compare loaded instructions with their current files and flag changes.", "",
+          plain="Claude is told when its instruction files changed during the session, so it does not keep following old rules."),
     Entry("compaction-checkpoint", "hook", "context", "reasks", "compact",
-          "Save a local checkpoint and restore it after compaction.", ""),
+          "Save a local checkpoint and restore it after compaction.", "",
+          plain="When a long conversation is shortened to make room, your decisions and exact words are saved first and given back after, so you need not repeat them."),
     Entry("commit-review", "skill", "verification", "handbacks", "commit",
-          "Score the staged diff and review changes that meet the risk criteria.", ""),
+          "Score the staged diff and review changes that meet the risk criteria.", "",
+          plain="Before Claude saves a change to the project history (a commit), a risky change is reviewed first."),
     Entry("investigation", "skill", "verification", "handbacks", "debugging",
-          "Test a root-cause hypothesis before editing and verify the original symptom.", workflows.INVESTIGATION),
+          "Test a root-cause hypothesis before editing and verify the original symptom.", workflows.INVESTIGATION,
+          plain="When something is broken, Claude confirms the cause before changing anything, then checks that the original problem is gone."),
     Entry("unbacked-claims", "hook", "verification", "safety", "install",
           "At the end of a turn, find a reply that says tests or CI passed, or promises later work, with "
-          "nothing in the turn behind it. It only records until you turn blocking on.", ""),
+          "nothing in the turn behind it. It only records until you turn blocking on.", "",
+          plain="Notes a reply that says tests passed or promises later work when nothing Claude did backs it. It only takes notes until you ask it to stop such replies."),
     Entry("subagent-questions", "hook", "verification", "safety", "subagents",
           "Add one sentence to every subagent task: on a judgment call that needs you, the subagent stops "
-          "and returns the question instead of choosing for you. Claude Code only.", ""),
+          "and returns the question instead of choosing for you. Claude Code only.", "",
+          plain="When Claude hands part of a task to a helper, the helper brings a decision that needs you back to you instead of guessing. Claude Code only."),
     Entry("subagent-readonly", "hook", "safety", "safety", "subagents",
           "Stop a subagent from committing, pushing, merging, or writing a pull request, issue or release; "
-          "the main session does that after reading its report. Claude Code only.", ""),
+          "the main session does that after reading its report. Claude Code only.", "",
+          plain="A helper that Claude starts cannot save, publish or post anything; Claude does that after reading what the helper found. Claude Code only."),
     ANSWER,
 )
 # Pieces a Codex hook cannot run: it cannot read a subagent's task or tell which subagent ran a command.
@@ -210,10 +226,10 @@ def offer(db, scope, session):
             WHERE c.project=? AND c.enabled=1 AND t.state='running' AND t.choice IS NULL""", (scope,)).fetchone():
             continue
         db.execute("INSERT INTO catalog_offers VALUES(?,?,?,?)", (scope, entry.id, now, session))
-        description = entry.instruction if entry.kind == "check" else entry.check
-        terms = (" Test in about four of five sessions and retire after four weeks without improvement."
-                 if entry.trial else "")
-        return {"systemMessage": f"Enable {entry.id} for this project? {description}{terms} Reply yes or no."}
+        description = entry.plain or (entry.instruction if entry.kind == "check" else entry.check)
+        terms = (" Claude uses it in about four of five sessions to compare, and turns it off by itself"
+                 " after four weeks without a clear improvement." if entry.trial else "")
+        return {"systemMessage": f"Turn on {entry.id} in this project? {description}{terms} Reply yes or no."}
 
 
 def answer(db, scope, session, prompt):
