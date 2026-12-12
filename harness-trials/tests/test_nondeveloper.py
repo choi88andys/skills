@@ -453,6 +453,29 @@ class Windows(unittest.TestCase):
         self.assertIn("Read", matcher.split("|"))
         self.assertIn("mcp__.*", matcher.split("|"))
 
+    @unittest.skipIf(not shutil.which("git") or not shutil.which("sh"), "needs git and sh")
+    def test_a_crlf_default_checkout_keeps_the_launcher_runnable(self):
+        """Git for Windows checks text out with CRLF by default; sh then cannot parse run.sh and exits
+        with code 2, which Claude Code reads as a block of every prompt and tool call."""
+        if not (ROOT.parent / ".git").exists():
+            self.skipTest("an installed copy carries no repository attributes")
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            (repo / "scripts").mkdir()
+            if (ROOT.parent / ".gitattributes").is_file():
+                shutil.copy(ROOT.parent / ".gitattributes", repo / ".gitattributes")
+            script = repo / "scripts/run.sh"
+            shutil.copy(ROOT / "scripts/run.sh", script)
+            git = ["git", "-C", str(repo), "-c", "core.autocrlf=true"]
+            subprocess.run([*git, "init", "-q"], check=True, env=env)
+            subprocess.run([*git, "add", "-A"], check=True, env=env)
+            script.unlink()
+            subprocess.run([*git, "checkout-index", "-f", "--", "scripts/run.sh"], check=True, env=env)
+            self.assertNotIn(b"\r", script.read_bytes())
+            run = subprocess.run(["sh", "-n", str(script)], capture_output=True, text=True, timeout=30)
+            self.assertEqual(run.returncode, 0, run.stderr)
+
     def test_a_held_lock_is_reported_not_waited_for(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "lock"

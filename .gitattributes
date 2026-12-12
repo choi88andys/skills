@@ -1,0 +1,5 @@
+# Check every text file out with LF, whatever core.autocrlf says. Git for Windows checks text out
+# with CRLF by default, and Claude Code installs a plugin with that checkout. sh cannot parse a
+# script with CRLF and exits with code 2, which Claude Code reads from a hook as a block: every
+# prompt and tool call was refused (anthropics/claude-code#81743 names the same cause).
+* text=auto eol=lf
