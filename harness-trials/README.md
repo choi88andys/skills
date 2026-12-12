@@ -2,6 +2,8 @@
 
 Find out whether an optional Claude Code hook helps on your machine. Each trial compares sessions that receive the hook with a random group that skips it. The plugin also counts requests for another explanation, simple hand-backs, and observed permission notifications.
 
+**Not a developer?** Start with [Harness Trials without writing code](GUIDE.md): how to install it, what to say to Claude, and what each result means, in plain words.
+
 ## Install
 
 Open Claude Code in a project on macOS or Linux with Python 3.9 or later. Run these two commands in the Claude Code prompt:

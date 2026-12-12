@@ -88,7 +88,11 @@ class TrialTest(unittest.TestCase):
             self.assertEqual(app.current(db)["trials"][0]["state"], "running")
             trials.daily(db, start + runner.DURATION)
             db.commit()
-            self.assertEqual(trials.notice(db).keys(), {"systemMessage"})
+            announced = trials.notice(db)
+            self.assertEqual(announced.keys(), {"systemMessage"})
+            state, = db.execute("SELECT state FROM trials").fetchone()
+            # The notice says what the trial found and what happened to the piece, in plain words.
+            self.assertIn(trials.VERDICT_WORDS[state], announced["systemMessage"])
             db.commit()
             self.assertIsNone(trials.notice(db))
             db.commit()

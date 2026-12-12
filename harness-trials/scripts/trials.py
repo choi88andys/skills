@@ -457,6 +457,16 @@ def daily(db, now):
         db.execute("UPDATE trials SET state=?,last_look=? WHERE piece=?", (state, look, row["piece"]))
 
 
+# A verdict as the person reading the notice needs it: what the trial found and what happened
+# to the piece. A favorable verdict keeps the piece on; the other two retire it (runner.py,
+# catalog.describe), and an explicit keep or remove choice still overrides either.
+VERDICT_WORDS = {
+    "better": "it helped, so it stays on",
+    "worse": "it made things worse, so it is now off",
+    "no effect": "no clear difference after the trial, so it is now off",
+}
+
+
 def notice(db):
     db.execute("BEGIN IMMEDIATE")
     # Only a verdict is news; a pending trial is still waiting for its settings change.
@@ -464,7 +474,8 @@ def notice(db):
     rows = db.execute("SELECT piece,state FROM trials WHERE " + verdicts).fetchall()
     if rows:
         db.execute("UPDATE trials SET announced=1 WHERE " + verdicts)
-        single = (rows[0]["piece"].split(":")[0] + " — " + rows[0]["state"]) if len(rows) == 1 else f"{len(rows)} new conclusions"
+        single = (rows[0]["piece"].split(":")[0] + ": " + VERDICT_WORDS[rows[0]["state"]]) if len(rows) == 1 \
+            else f"{len(rows)} trials finished"
         return {"systemMessage": single + ". View results with /harness-trials:review."}
 
 

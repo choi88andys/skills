@@ -1,7 +1,9 @@
 ---
 name: review
-description: Inspect local Claude Code hook trials, diagnose re-asks or hand-backs, respond to a pending harness trial proposal, or keep, remove or restore a measured hook.
+description: Inspect local Claude Code hook trials, diagnose re-asks or hand-backs, respond to a pending harness trial proposal, or keep, remove or restore a measured hook. Also for plain questions such as what this plugin can do for me, which pieces would help, or what my trials found.
 ---
+
+Many people who use this plugin do not write code. When the user asks in everyday words, says they are not a developer, or is unsure of a term, answer for that reader. Say what changes for them, using a piece's `plain` line from `catalog list`, before or instead of how it works. Leave out command names, file paths, settings files and statistics unless they ask. Run the commands yourself instead of asking them to. Give a trial result as helped, no clear difference or worse, together with what happened to the piece. Offer first the pieces that need no Git project. Reply in the user's language.
 
 Resolve `scripts/app.py` relative to this installed skill's parent directory. Use Python 3.9+ with `-B`. Run `status` for conclusions, `diagnose` for a date range, or `card` for a shareable preview. A null permission count means that the window lacks coverage. State both group sizes and describe “no effect” as no clear difference within the trial window. A user's target is for display.
 
