@@ -1,6 +1,5 @@
 """Local registry, end-of-session outcomes and once-per-day sequential decisions."""
 import difflib
-import fcntl
 import hashlib
 import json
 import math
@@ -16,7 +15,10 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 from metrics import METRICS, counts, headless, records
+from basic_rules import RENAMED
 from catalog import SCHEMA as CATALOG_SCHEMA
+import locks
+from environment import data_dir
 from runner import DATABASE, DAY, DURATION
 
 ALPHA = 0.05
@@ -49,22 +51,38 @@ CREATE TABLE IF NOT EXISTS safety (
     piece TEXT PRIMARY KEY, command TEXT UNIQUE NOT NULL, ledger TEXT, rule TEXT
 );
 """
+# Changes whenever either schema text changes, so a new table or rename runs once per machine.
+SCHEMA_VERSION = int(hashlib.sha256((SCHEMA + CATALOG_SCHEMA).encode()).hexdigest()[:7], 16)
 
 
-def data_dir():
-    base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-    return Path(os.environ.get("HARNESS_TRIALS_HOME") or base / "harness-trials").expanduser().resolve()
+def _renamed_rows(db):
+    """Whether a choice still carries a name the catalog has since replaced: another agent may run an
+    older copy of this plugin and write one after this copy migrated the database."""
+    names = list(RENAMED)
+    if not names:
+        return False
+    marks = ",".join("?" * len(names))
+    return db.execute(f"""SELECT 1 FROM catalog_choices WHERE piece IN ({marks}) UNION ALL
+                          SELECT 1 FROM catalog_offers WHERE piece IN ({marks}) LIMIT 1""", names * 2).fetchone() is not None
 
 
 @contextmanager
 def database():
+    """The registry. A hook opens it without writing when the schema is current, and the file is in
+    WAL mode, where readers never wait for a writer: a protection that only reads then decides even
+    while file-history copies a large folder in another process. A locked open used to end the hook
+    with no decision, which lets the tool call through."""
     root = data_dir()
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with closing(sqlite3.connect(root / DATABASE, timeout=5)) as db:
+    with closing(sqlite3.connect(root / DATABASE, timeout=10)) as db:
         db.row_factory = sqlite3.Row
-        db.executescript(SCHEMA + CATALOG_SCHEMA)
+        if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION or _renamed_rows(db):
+            db.execute("PRAGMA journal_mode=WAL")
+            db.executescript(SCHEMA + CATALOG_SCHEMA)
+            db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         with db:
-            db.execute("INSERT OR IGNORE INTO metadata VALUES('observing_since', ?)", (time.time(),))
+            if not db.execute("SELECT 1 FROM metadata WHERE key='observing_since'").fetchone():
+                db.execute("INSERT OR IGNORE INTO metadata VALUES('observing_since', ?)", (time.time(),))
             db.commit()
             yield db
 
@@ -174,8 +192,7 @@ def enroll(db, args):
     managed settings file is not edited: the result carries the change to make through the
     repository that manages it, and the trial starts on each machine once that change is live."""
     source, managed = settings_source(args.settings)
-    with (data_dir() / "settings.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with locks.exclusive(data_dir() / "settings.lock"):
         original = source.read_bytes()
         config = json.loads(original)
         wrapper = wrapped_command(args.piece, args.command, args.metric)
@@ -343,8 +360,7 @@ def restore(db, piece):
     """Remove only our exact wrapper, retaining independent edits to the surrounding settings. A
     managed file gets the reverse change to apply through its repository; the trial ends here
     at once, and a restored trial's runner always runs the original command meanwhile."""
-    with (data_dir() / "settings.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with locks.exclusive(data_dir() / "settings.lock"):
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT * FROM trials WHERE piece=?", (piece,)).fetchone()
         if not row:

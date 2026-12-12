@@ -2,11 +2,11 @@
 
 Find out whether an optional Claude Code hook helps on your machine. Each trial compares sessions that receive the hook with a random group that skips it. The plugin also counts requests for another explanation, simple hand-backs, and observed permission notifications.
 
-**Not a developer?** Start with [Harness Trials without writing code](GUIDE.md): how to install it, what to say to Claude, and what each result means, in plain words.
+**Not a developer?** Start with [Harness Trials without writing code](GUIDE.md) ([한국어](GUIDE.ko.md)): how to install it in a terminal, what to say to Claude or Codex, and what each result means, in plain words.
 
 ## Install
 
-Open Claude Code in a project on macOS or Linux with Python 3.9 or later. Run these two commands in the Claude Code prompt:
+Open Claude Code in a project on macOS, Linux or Windows with Python 3.9 or later. On Windows install Git for Windows too: Claude Code runs this plugin's hooks in Git Bash, and `scripts/run.sh` starts the plugin with `py -3` or `python` there, because `python3` is often the Microsoft Store shortcut. Run these two commands in the Claude Code prompt:
 
 ```text
 /plugin marketplace add choi88andys/skills
@@ -17,6 +17,7 @@ Restart Claude Code, then enter `/harness-trials:review` and ask “Which pieces
 
 ## What you can try
 
+- In a folder without Git, keep earlier versions of its files and undo Claude's last turns (`file-history`), send a message other people receive only when asked (`send-guard`), keep resident registration and card numbers out of the conversation (`personal-id`), check what a change did to an Excel or CSV file (`spreadsheet-check`), and answer in the language the user writes (`reply-language`). The first session there offers these together, after a short welcome.
 - Protect work before a risky command or push, keep protected branches and their primary checkout intact, or require a successful test result after changes.
 - Receive a notice when loaded instructions change, save decisions through compaction, try answer-first replies, review a commit or investigate a bug.
 - Catch a reply that says CI or tests passed, or promises later work, when nothing in the turn backs it. It records only, until you turn blocking on after reading what it recorded.
@@ -36,11 +37,12 @@ Measurement starts with the session. The first time the plugin recognizes a time
 
 ## Codex
 
-Install the plugin from the same marketplace in Codex to run the pieces you chose for a project there too, and to count Codex sessions in the diagnostic report (`by_agent` splits Claude and Codex). Choices are stored per project on this machine, so a piece enabled in either agent applies to both. The plugin measures and offers only for the agents this machine uses; `scripts/app.py environment` shows what it found. Codex differs in four ways:
+Install the plugin from the same marketplace in Codex to run the pieces you chose for a project there too, and to count Codex sessions in the diagnostic report (`by_agent` splits Claude and Codex). Choices are stored per project on this machine, so a piece enabled in either agent applies to both. The plugin measures and offers only for the agents this machine uses; `scripts/app.py environment` shows what it found. Codex differs in five ways:
 
 - A Codex hook cannot ask you, and an ask there would let the call run, so a protection that would ask blocks instead and tells you how to decide.
 - The test-outcome protection needs a command's exit code, which Codex does not report to hooks, so it runs in Claude Code only.
-- Offers and their yes or no replies stay in Claude Code. Use the review skill in either agent to inspect or change choices.
+- Codex shows the welcome and the offers as a warning line at a session start, and a yes or no in the first prompt answers them, as in Claude Code. Use the review skill in either agent to inspect or change choices.
+- Codex on Windows runs hooks in PowerShell, and its open issues include hooks started with an empty `PATH` (openai/codex#66000), so this plugin supports Codex on macOS and Linux only.
 - The subagent pieces (`subagent-questions`, `subagent-readonly`) run in Claude Code only: a Codex hook can neither read a subagent's task nor tell which subagent ran a command.
 
 Codex runs plugin hooks only after you trust them. Untrusted hooks are skipped without a warning, so confirm the trust prompt when Codex shows it.

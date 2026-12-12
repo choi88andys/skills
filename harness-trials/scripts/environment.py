@@ -10,6 +10,12 @@ from pathlib import Path
 CJK_LANGS = ("ko", "ja", "zh")
 
 
+def data_dir():
+    """The plugin's private folder on this computer: its database and the copies file-history keeps."""
+    base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    return Path(os.environ.get("HARNESS_TRIALS_HOME") or base / "harness-trials").expanduser().resolve()
+
+
 def claude_home():
     return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 

@@ -154,7 +154,7 @@ class CodexManifestTest(unittest.TestCase):
                 for hook in group["hooks"]:
                     self.assertIn("--agent codex", hook["command"], event)
                     self.assertIn("${PLUGIN_ROOT}/scripts/app.py", hook["command"], event)
-        self.assertEqual(hooks["PreToolUse"][0]["matcher"], "^(Bash|apply_patch)$")
+        self.assertEqual(hooks["PreToolUse"][0]["matcher"], "^(Bash|apply_patch|mcp__.*)$")
         claude = json.loads((root / ".claude-plugin/plugin.json").read_text())
         codex = json.loads((root / ".codex-plugin/plugin.json").read_text())
         self.assertEqual(claude["version"], codex["version"])
@@ -166,8 +166,10 @@ class CodexManifestTest(unittest.TestCase):
                 with patch("sys.stdin") as stdin:
                     stdin.read.return_value = "{}"
                     with patch.object(app.json, "load", return_value={"session_id": "s"}):
-                        self.assertIsNone(app.execute(args, db))
+                        result = app.execute(args, db)
             self.assertTrue(popen.call_args.kwargs["start_new_session"])
+            # Codex shows a systemMessage as a warning line, so the welcome and offers reach Codex users too.
+            self.assertIn("harness-trials is ready", result["systemMessage"])
 
 
 class ReferencesTest(unittest.TestCase):
@@ -228,6 +230,7 @@ class TerminalRulesTest(unittest.TestCase):
             scope = catalog.project(tmp)
             only = {k: catalog.ENTRIES[k] for k in basic_rules.TERMINAL}
             with trials.database() as db, patch.dict(catalog.ENTRIES, only, clear=True):
+                db.execute("INSERT INTO metadata VALUES('welcomed', 1)")
                 for key in basic_rules.TERMINAL:
                     db.execute("INSERT INTO catalog_signals VALUES(?,?)", (scope, key))
                 with patch.object(environment, "cjk_locale", return_value=False):

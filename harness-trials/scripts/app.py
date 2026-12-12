@@ -1,6 +1,5 @@
 """Claude and Codex hook handlers and the local interface used by the review skill."""
 import argparse
-import fcntl
 import json
 import os
 import re
@@ -8,11 +7,14 @@ import shlex
 import sqlite3
 import sys
 import time
+from contextlib import ExitStack
 from datetime import date, timedelta
 from pathlib import Path
 
 import catalog
 import environment
+import history
+import locks
 from metrics import METRICS, diagnose, instant
 from trials import (
     ADVISORY_EVENTS,
@@ -60,9 +62,9 @@ def report(db, projects, ledger, start, end, exclusions=(), *, recent_only=False
 
 def background(db):
     # A simultaneous session should never duplicate a corpus scan or wait for one to finish.
-    with (data_dir() / "daily.lock").open("a") as lock:
+    with ExitStack() as stack:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            stack.enter_context(locks.exclusive(data_dir() / "daily.lock", wait=False))
         except BlockingIOError:
             return
         drop_headless(db, CLAUDE / "projects")
@@ -80,6 +82,25 @@ def background(db):
             data = report(db, CLAUDE / "projects", CLAUDE / "permission-prompts.jsonl",
                           instant(str(day)), instant(str(today)), recent_only=True)
             db.execute("INSERT OR IGNORE INTO snapshots VALUES(?,?)", (str(day), json.dumps(data)))
+
+
+def folder_day(db, scope):
+    """Once a day per folder, in the background: the basic-rule checks, the first full copy for
+    file-history (so the first prompt does not wait for it), its 30-day clean-up, and whether the
+    folder holds spreadsheets."""
+    today = date.today().toordinal()
+    if workflows_day(db, scope) == today:
+        return
+    catalog.checks(db, scope)
+    db.execute("INSERT OR REPLACE INTO metadata VALUES(?,?)", ("catalog-day:" + scope, today))
+    db.commit()
+    if db.execute("SELECT 1 FROM catalog_choices WHERE project=? AND piece='file-history' AND enabled=1",
+                  (scope,)).fetchone():
+        history.sync(db, scope, reason="daily", mark=False)
+        history.prune(db)
+    found = history.walk(scope, 2.0) or []
+    if any(Path(rel).suffix.lower() in catalog.sheets.SUFFIXES for rel, _, _ in found):
+        db.execute("INSERT OR IGNORE INTO catalog_signals VALUES(?,?)", (scope, "spreadsheets"))
 
 
 def workflows_day(db, scope):
@@ -160,6 +181,32 @@ def patch_files(event):
         yield dict(event, tool_name="Write", tool_input={"file_path": str(cwd / name)})
 
 
+def answered(db, event):
+    """A reply to the session's offer; turning file-history on starts the folder's first copy."""
+    scope = catalog.scope_for(db, event.get("cwd") or Path.cwd())
+    result = catalog.answer(db, scope, event.get("session_id"), event.get("prompt") or "")
+    if result and "file-history" in result.get("hookSpecificOutput", {}).get("additionalContext", ""):
+        db.commit()
+        history.sync_detached(scope)
+    return result
+
+
+def codex_start(db, event):
+    """A Codex session start: the background work runs detached, since Codex waits for its hooks,
+    and the welcome or offer comes back as a systemMessage, which Codex shows as a warning line."""
+    import subprocess
+    flags = {"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP} \
+        if os.name == "nt" else {"start_new_session": True}
+    child = subprocess.Popen([sys.executable, "-X", "utf8", "-B", __file__, "hook", "background"],
+                             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **flags)
+    child.stdin.write(json.dumps(event).encode())
+    child.stdin.close()
+    session = event.get("session_id")
+    db.execute("UPDATE catalog_offers SET session=NULL WHERE session=?", (session,))
+    db.commit()
+    return notice(db) or catalog.offer(db, catalog.scope_for(db, event.get("cwd") or Path.cwd()), session, agent="codex")
+
+
 def codex_catalog(db, event):
     """catalog.dispatch for a Codex hook. Codex sends Claude-shaped payloads, except that a file
     edit is one apply_patch, judged here per file. What Codex cannot honor is changed: an ask lets
@@ -167,10 +214,14 @@ def codex_catalog(db, event):
     is dropped. test-outcomes needs a command's exit code, which a Codex PostToolUse does not
     carry, so it never runs for Codex; nor do the subagent pieces (catalog.CLAUDE_ONLY), since a
     Codex hook can neither read a subagent's task nor tell which subagent ran a command."""
+    if event.get("hook_event_name") == "UserPromptSubmit":
+        reply = answered(db, event)
+        if reply:
+            return reply
     events = list(patch_files(event)) if event.get("tool_name") == "apply_patch" else [event]
     if event.get("tool_name") == "apply_patch" and not events and event.get("session_id"):
         # A patch whose files cannot be read cannot be judged; with a write protection on, hold it.
-        scope = catalog.project(event.get("cwd") or Path.cwd())
+        scope = catalog.scope_for(db, event.get("cwd") or Path.cwd())
         if db.execute("SELECT 1 FROM catalog_choices WHERE project=? AND piece='protected-write' AND enabled=1",
                       (scope,)).fetchone():
             return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
@@ -216,6 +267,13 @@ def cli():
     hook = sub.add_parser("hook")
     hook.add_argument("event", choices=("start", "reply", "background", "end", "permission", "catalog"))
     hook.add_argument("--agent", choices=("claude", "codex"), default="claude")
+    kept = sub.add_parser("history", help="Earlier versions that file-history kept in a folder")
+    kept.add_argument("operation", choices=("list", "changes", "undo", "restore", "status", "sync"))
+    kept.add_argument("version", nargs="?", type=int)
+    kept.add_argument("--project", default=".")
+    kept.add_argument("--file")
+    kept.add_argument("--steps", type=int, default=1)
+    kept.add_argument("--limit", type=int, default=30)
     env = sub.add_parser("environment")
     env.add_argument("--project", type=Path)
     sub.add_parser("daily")
@@ -254,21 +312,14 @@ def cli():
 
 def execute(args, db):
     if args.action == "hook":
-        event = json.load(sys.stdin)
+        event = json.load(sys.stdin)   # UTF-8: main() reconfigures the stream
         if getattr(args, "agent", "claude") == "codex":
-            # Codex runs measurement and the project's chosen pieces. Claude settings wrappers,
-            # human-only offers and replies to them stay with Claude.
+            # Codex runs measurement, the project's chosen pieces, the welcome and the catalog offers.
+            # Claude settings wrappers and their proposals stay with Claude.
             if args.event == "catalog":
                 return codex_catalog(db, event)
-            if args.event == "background":
-                # Claude runs this hook asynchronously; Codex would wait for it at session start,
-                # so it runs detached and the session starts at once.
-                import subprocess
-                child = subprocess.Popen([sys.executable, "-B", __file__, "hook", "background"],
-                                         stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                         stderr=subprocess.DEVNULL, start_new_session=True)
-                child.stdin.write(json.dumps(event).encode())
-                child.stdin.close()
+            if args.event in ("start", "background"):
+                return codex_start(db, event)
             return None
         if args.event == "start":
             # The runner beside the database is what wrapped hooks execute; keep it the plugin's
@@ -284,25 +335,23 @@ def execute(args, db):
             db.execute("UPDATE proposals SET offered_to=NULL WHERE offered_to=?", (session,))
             db.commit()
             return (notice(db) or proposal(db, session) or
-                    catalog.offer(db, catalog.project(event.get("cwd") or Path.cwd()), event.get("session_id")))
+                    catalog.offer(db, catalog.scope_for(db, event.get("cwd") or Path.cwd()), event.get("session_id"),
+                                  agent="claude"))
         if args.event == "reply":
-            return proposal_reply(db, event) or catalog.answer(
-                db, catalog.project(event.get("cwd") or Path.cwd()), event.get("session_id"), event.get("prompt") or "")
+            return proposal_reply(db, event) or answered(db, event)
         if args.event == "catalog":
             return catalog.dispatch(db, event)
         if args.event == "background":
             background(db)
-            scope = catalog.project(event.get("cwd") or Path.cwd())
-            today = date.today().toordinal()
-            if workflows_day(db, scope) != today:
-                catalog.checks(db, scope)
-                db.execute("INSERT OR REPLACE INTO metadata VALUES(?,?)", ("catalog-day:" + scope, today))
+            folder_day(db, catalog.scope_for(db, event.get("cwd") or Path.cwd()))
         elif args.event == "end":
             record_end(db, event)
         elif args.event == "permission":
             db.execute("INSERT INTO prompts(instant) VALUES(?)", (time.time(),))
     elif args.action == "catalog":
         return catalog.execute(db, args)
+    elif args.action == "history":
+        return history_command(db, args)
     elif args.action == "environment":
         return environment.profile(args.project)
     elif args.action == "daily":
@@ -342,7 +391,39 @@ def execute(args, db):
             raise ValueError("Unknown trial")
 
 
+def history_command(db, args):
+    scope = catalog.scope_for(db, args.project)
+    try:
+        if args.operation == "list":
+            return history.versions(db, scope, args.file, args.limit)
+        # The session that runs this command: its own prompts mark the turns an undo steps through.
+        session = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID")
+        if args.operation == "sync":
+            return {"kept": history.sync(db, scope, reason="first copy", mark=False)}
+        if args.operation == "changes":
+            return history.changes(db, scope, session)
+        if args.operation == "undo":
+            result = history.undo(db, scope, max(1, args.steps), session)
+        elif args.operation == "restore":
+            if args.version is None:
+                raise history.Unavailable("Name the version to restore; list the versions first.")
+            result = history.restore(db, scope, args.version)
+        else:
+            count, = db.execute("SELECT count(*) FROM history_versions WHERE project=?", (scope,)).fetchone()
+            enabled = db.execute("SELECT 1 FROM catalog_choices WHERE project=? AND piece='file-history' AND enabled=1",
+                                 (scope,)).fetchone()
+            return {"project": scope, "enabled": bool(enabled), "mode": history.mode(db, scope), "versions": count}
+    except history.Unavailable as exc:
+        return {"error": str(exc)}
+    catalog.record(db, scope, "file-history", "restored")
+    return result
+
+
 def main():
+    # Hooks send UTF-8; Windows Python would read and print in the ANSI code page and mangle Korean.
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     args = cli()
     os.umask(0o077)
     try:
