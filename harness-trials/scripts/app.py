@@ -15,6 +15,7 @@ import catalog
 import environment
 import history
 import locks
+import texts
 from metrics import METRICS, diagnose, instant
 from trials import (
     ADVISORY_EVENTS,
@@ -112,9 +113,9 @@ def proposal(db, session):
     # Only suggest a named hint with a mechanical outcome. Unrecognized commands
     # stay available for explicit inspection through inventory.
     candidates = (
-        (r"(?:turn-clock|clock-hint)", "clock_reads", "clock lookups"),
-        (r"[a-z0-9-]*(?:clarity|concise|explanation|answer-shape)[a-z0-9-]*", "reasks", "re-asks"),
-        (r"[a-z0-9-]*(?:handoff-hint|next-step-hint|default-hint)[a-z0-9-]*", "handbacks", "hand-backs"),
+        (r"(?:turn-clock|clock-hint)", "clock_reads"),
+        (r"[a-z0-9-]*(?:clarity|concise|explanation|answer-shape)[a-z0-9-]*", "reasks"),
+        (r"[a-z0-9-]*(?:handoff-hint|next-step-hint|default-hint)[a-z0-9-]*", "handbacks"),
     )
     path = CLAUDE / "settings.json"
     if not path.is_file():
@@ -133,37 +134,65 @@ def proposal(db, session):
         if len(words) != 1:
             continue
         name = Path(words[0]).stem
-        match = next(((metric, label) for pattern, metric, label in candidates if re.fullmatch(pattern, name)), None)
-        if not match or not PIECE.fullmatch(name):
+        metric = next((metric for pattern, metric in candidates if re.fullmatch(pattern, name)), None)
+        if not metric or not PIECE.fullmatch(name):
             continue
         if db.execute("SELECT 1 FROM trials WHERE command=? OR piece=?", (command, name)).fetchone():
             continue
         if db.execute("SELECT 1 FROM safety WHERE command=? OR piece=?", (command, name)).fetchone():
             continue
-        metric, label = match
         inserted = db.execute("INSERT OR IGNORE INTO proposals VALUES(?,?,?,?,?,?)",
                               (command, str(path), event, name, metric, session)).rowcount
         if inserted:
-            return {"systemMessage": f"Test {name} in your Claude settings in 4 of 5 sessions and retire it "
-                    f"if {label} do not improve within four weeks? Reply yes or no."}
+            return {"systemMessage": proposal_text(name, event, metric, 0)}
+
+
+PROPOSED_METRICS = {"clock_reads": "clock lookups", "reasks": "re-asks", "handbacks": "hand-backs"}
+
+
+def proposal_text(name, event, metric, step):
+    """A proposal to test one of the user's own hooks: what it rests on, and the three answers to it."""
+    label = PROPOSED_METRICS.get(metric, metric)
+    return (f"Test {name} in your Claude settings in 4 of 5 sessions and retire it if {label} do not improve "
+            f"within four weeks?\nWhy: your settings run {name} at {event}, and nothing has measured whether "
+            f"it lowers {label}.\nReply yes to start the test, later to be asked again in "
+            f"{texts.WAITS['en'][step]}, or never to stop asking.")
+
+
+def due_proposal(db, session):
+    """A proposal put off with "later", a bare "no" or no answer, asked again once its wait has passed."""
+    row = db.execute("""SELECT p.piece, p.event, p.metric, a.declines FROM proposals p JOIN catalog_asks a
+        ON a.project='' AND a.piece=p.piece WHERE p.settings IS NOT NULL AND p.offered_to IS NULL
+        AND a.never=0 AND a.until<=? AND p.command NOT IN (SELECT command FROM trials)
+        ORDER BY a.until LIMIT 1""", (time.time(),)).fetchone()
+    if not row:
+        return None
+    db.execute("UPDATE proposals SET offered_to=? WHERE piece=?", (session, row["piece"]))
+    step = min(row["declines"], len(catalog.LATER) - 1)
+    return {"systemMessage": proposal_text(row["piece"], row["event"], row["metric"], step)}
 
 
 def proposal_reply(db, event):
-    # The session-start notice is human-only. Bind a bare answer to the very next
-    # prompt in that session so a later "yes" to another question cannot enroll a hook.
+    """The very next prompt in the session answers the proposal shown at its start, so a later "yes"
+    to another question cannot enroll a hook. "never" drops it; "later", a bare "no" or a prompt about
+    something else asks again after catalog.LATER's growing wait."""
     db.execute("BEGIN IMMEDIATE")
     row = db.execute("SELECT piece FROM proposals WHERE offered_to=? AND settings IS NOT NULL",
                      (event.get("session_id"),)).fetchone()
     if not row:
         return
     db.execute("UPDATE proposals SET offered_to=NULL WHERE offered_to=?", (event.get("session_id"),))
-    reply = (event.get("prompt") or "").strip().casefold()
-    if reply in ("no", "아니", "아니요"):
-        db.execute("UPDATE proposals SET settings=NULL WHERE piece=?", (row["piece"],))
-    if reply in ("yes", "네", "예", "응"):
+    kind = texts.reply_kind(event.get("prompt") or "")
+    if kind == "yes":
         return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext":
                 "The user accepted the pending " + row["piece"] + " hook trial just displayed to them. "
                 "Use the harness-trials:review skill to verify the advisory command and apply that proposal."}}
+    if kind == "never":
+        db.execute("UPDATE proposals SET settings=NULL WHERE piece=?", (row["piece"],))
+        return {"systemMessage": f"{row['piece']} will not be proposed again."}
+    step = catalog.put_off(db, "", row["piece"])
+    if kind in ("later", "no"):
+        return {"systemMessage": f"{row['piece']} will be proposed again in {texts.WAITS['en'][step]}."}
 
 
 CODEX_ASK = ("This protection would ask you here, and a Codex hook cannot ask, so the call is held. "
@@ -334,7 +363,7 @@ def execute(args, db):
             db.execute("UPDATE catalog_offers SET session=NULL WHERE session=?", (session,))
             db.execute("UPDATE proposals SET offered_to=NULL WHERE offered_to=?", (session,))
             db.commit()
-            return (notice(db) or proposal(db, session) or
+            return (notice(db) or proposal(db, session) or due_proposal(db, session) or
                     catalog.offer(db, catalog.scope_for(db, event.get("cwd") or Path.cwd()), event.get("session_id"),
                                   agent="claude"))
         if args.event == "reply":

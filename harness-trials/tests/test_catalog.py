@@ -52,6 +52,7 @@ class CatalogTest(unittest.TestCase):
             db.execute("INSERT INTO metadata VALUES('welcomed', 1)")
             for piece in ("answer-first", "investigation"):
                 db.execute("INSERT INTO catalog_offers VALUES(?,?,?,?)", (self.scope, piece, time.time(), "one"))
+                db.execute("INSERT INTO catalog_offer_log VALUES(?)", (time.time(),))
             db.commit()
             with patch("sys.stdin", io.StringIO(json.dumps(self.event))):
                 self.assertIsNone(app.execute(argparse.Namespace(action="hook", event="start"), db))

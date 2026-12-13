@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0 (2026-12-13)
+
+- An offer states what it rests on: what the plugin counted in this project (commands Claude ran, requests to fix something, commits asked for, work handed to a helper, conversations shortened, Excel or CSV work, requests for another explanation, instruction-file findings) or a fact about the folder, then a source or a measurement where one says why the piece helps (file-history, send-guard, spreadsheet-check, Korean for reply-language, subagent-questions). A piece with a counted signal is offered before one offered for a fact about the folder.
+- Every offer, and every proposal to test one of your own hooks, takes three answers. `yes` turns it on; `never` stops offering it; `later`, a bare `no`, or a first prompt about something else offers it again after 2 hours, then a day, a week, and every 4 weeks after: Chrome's cooldown for a FedCM or One Tap sign-in prompt the person closed (developer.chrome.com/docs/identity/fedcm/customization; Chromium `components/permissions/permission_decision_auto_blocker.cc`). An offer no session answered within 2 hours counts as `later`. Before 0.6.0 any reply but yes declined an offer for good; such an offer now counts as one `later`, so it can come back. `catalog list` shows the answers so far (`offer`).
+- Offers come one at a time, at most two in a week: the first offer in a folder without Git no longer bundles the basics.
+- dangerous-command is offered once Claude runs a command in the project, not as soon as the plugin is installed.
+- reply-language is not offered where Claude Code's language setting, or an instruction file the session loads (with the files it imports), already names the reply language.
+- Remove personal-id, which kept resident registration and card numbers out of the conversation: the maintainer keeps privacy pieces out of this plugin. Its choices and offers are deleted, Read and Grep calls no longer pass through the plugin's hook, and the Korean guide drops its privacy section.
+
 ## 0.5.1 (2026-12-13)
 
 - Windows: installed with Git for Windows' default settings, 0.5.0 blocked every prompt and tool call. That default checks text out with CRLF line endings, `sh` could not parse `scripts/run.sh` then and exited with code 2, and Claude Code reads exit code 2 from a hook as a block. The repository's `.gitattributes` now checks every text file out with LF whatever `core.autocrlf` says (the cause in anthropics/claude-code#81743), and a test checks out the launcher the way Git for Windows does and parses it. Someone who installed 0.5.0 on Windows updates it from a terminal, since Claude Code refuses every prompt: `claude plugin marketplace update skills`, then `claude plugin update harness-trials@skills`, then restart Claude Code.
