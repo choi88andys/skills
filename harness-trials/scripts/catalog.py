@@ -15,7 +15,6 @@ import claims
 import environment
 import history
 import outbound
-import privacy
 import protection
 import sheets
 import subagents
@@ -24,6 +23,11 @@ import workflows
 from runner import DAY, held_out
 
 WEEKLY_OFFERS = 2
+# The wait before an offer comes back after the 1st, 2nd, 3rd and every later "later": Chrome's
+# cooldown for a sign-in prompt the person closed, which Google documents for FedCM and One Tap
+# (developer.chrome.com/docs/identity/fedcm/customization; Chromium
+# components/permissions/permission_decision_auto_blocker.cc).
+LATER = (2 * 3600, DAY, 7 * DAY, 28 * DAY)
 
 
 @dataclass(frozen=True)
@@ -74,11 +78,6 @@ NEW_PIECES = (
           "latest message asks for a send or says yes right after Claude asked to send.", "",
           plain="A chat message, mail, comment or invitation that other people receive is sent only when your "
                 "latest message says to send it. Until then Claude shows you the draft."),
-    Entry("personal-id", "hook", "safety", "safety", "personal-ids",
-          "Deny opening or printing a file that holds resident registration or card numbers, and tell Claude "
-          "when tool output showed some, so it masks them from then on.", "",
-          plain="Claude does not open a file with resident registration or card numbers as it is, and works "
-                "with the numbers masked. It cannot catch every case."),
     Entry("spreadsheet-check", "hook", "verification", "computed", "spreadsheets",
           "After a tool changes an xlsx, csv or tsv file, report its rows and amount totals before and after, "
           "lost leading zeros, ID columns stored as numbers, changed columns, broken Korean text, a CSV Excel "
@@ -94,8 +93,6 @@ NEW_PIECES = (
           plain="Claude explains without commands or technical terms, and mentions a feature when it would "
                 "help you."),
 )
-# Offered together, once, in a folder without Git: protections that hold before anything goes wrong.
-BASICS = ("file-history", "send-guard", "dangerous-command", "personal-id")
 ANSWER = Entry("answer-first", "rule", "communication", "reasks", "reasks",
                "Count sessions with a request for another explanation.",
                "Lead with the answer in one plain sentence, then give supporting details.",
@@ -104,7 +101,7 @@ PIECES = (
     Entry("secret-before-push", "hook", "safety", "safety", "git",
           "Check outgoing Git history for recognizable credentials before a push.", "",
           plain="Before your work is sent to a shared server, it is checked for passwords and keys it can recognize, and the send stops if one is found."),
-    Entry("dangerous-command", "hook", "safety", "safety", "install",
+    Entry("dangerous-command", "hook", "safety", "safety", "commands",
           "Stop recognized destructive shell operations and suspicious outgoing transfers.", "",
           plain="A recognized command that would delete work beyond recovery, or send your files off the computer, is stopped before it runs."),
     Entry("protected-write", "hook", "concurrent work", "safety", "git",
@@ -165,12 +162,31 @@ CREATE TABLE IF NOT EXISTS catalog_modes (
 CREATE TABLE IF NOT EXISTS catalog_events (
     id INTEGER PRIMARY KEY, project TEXT, piece TEXT, event TEXT, instant REAL, wrong INTEGER);
 CREATE INDEX IF NOT EXISTS catalog_event_scope ON catalog_events(project,piece,event);
+CREATE TABLE IF NOT EXISTS catalog_asks (
+    project TEXT, piece TEXT, declines INTEGER NOT NULL DEFAULT 0, until REAL, never INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(project,piece));
+CREATE TABLE IF NOT EXISTS catalog_offer_log (instant REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS catalog_evidence (
+    project TEXT, signal TEXT, count INTEGER NOT NULL, last REAL, PRIMARY KEY(project,signal));
 """ + "".join(f"""
 UPDATE OR IGNORE catalog_choices SET piece='{new}' WHERE piece='{old}';
 DELETE FROM catalog_choices WHERE piece='{old}';
 UPDATE OR IGNORE catalog_offers SET piece='{new}' WHERE piece='{old}';
 DELETE FROM catalog_offers WHERE piece='{old}';
-DELETE FROM catalog_checks WHERE piece='{old}';""" for old, new in basic_rules.RENAMED.items())
+DELETE FROM catalog_checks WHERE piece='{old}';""" for old, new in basic_rules.RENAMED.items()) + """
+-- personal-id left the catalog in 0.6.0: its choices and offers go with it.
+DELETE FROM catalog_choices WHERE piece='personal-id';
+DELETE FROM catalog_offers WHERE piece='personal-id';
+DELETE FROM catalog_asks WHERE piece='personal-id';
+DELETE FROM catalog_signals WHERE signal='personal-ids';
+-- The weekly limit counts offers in this log, since an offer made again replaces its catalog_offers row.
+INSERT INTO catalog_offer_log SELECT DISTINCT offered FROM catalog_offers
+    WHERE offered > CAST(strftime('%s','now') AS REAL) - 8 * 86400 AND NOT EXISTS (SELECT 1 FROM catalog_offer_log);
+-- Before 0.6.0 an offer was made once and any reply but yes declined it for good; it now counts as one "later".
+INSERT OR IGNORE INTO catalog_asks(project,piece,declines,until,never)
+    SELECT o.project, o.piece, 1, o.offered + 7200, 0 FROM catalog_offers o WHERE o.session IS NULL AND NOT EXISTS
+    (SELECT 1 FROM catalog_choices c WHERE c.project=o.project AND c.piece=o.piece);
+"""
 
 
 def project(path):
@@ -228,12 +244,18 @@ def describe(db, scope):
     states = {r["piece"]: r for r in db.execute("""SELECT c.piece,c.enabled,t.state,t.choice
                   FROM catalog_choices c LEFT JOIN trials t ON t.piece=c.trial WHERE project=?""", (scope,))}
     modes = {r["piece"]: r["mode"] for r in db.execute("SELECT piece,mode FROM catalog_modes WHERE project=?", (scope,))}
+    asks = {r["piece"]: r for r in db.execute("SELECT piece,declines,until,never FROM catalog_asks WHERE project=?",
+                                              (scope,))}
     result = []
     for entry in ENTRIES.values():
         row = states.get(entry.id)
         enabled = bool(row and row["enabled"] and (row["choice"] == "keep" or
                        row["state"] not in ("worse", "no effect", "restored")))
         item = {**asdict(entry), "enabled": enabled, "always_loaded_tokens": 0, "name_ko": texts.NAMES_KO.get(entry.id)}
+        if entry.id in asks:
+            # How the person answered its offers: never again, or the "later"s so far and when it comes back.
+            ask = asks[entry.id]
+            item["offer"] = {"never": bool(ask["never"]), "declines": ask["declines"], "offered_again_after": ask["until"]}
         if entry.id in MODAL:
             # What the check recorded here, so a user can judge the observe records before blocking.
             item["mode"] = modes.get(entry.id, "observe")
@@ -249,8 +271,10 @@ def checks(db, scope, selected=None):
     for key, detail in results.items():
         count = detail["matches"]
         db.execute("DELETE FROM catalog_signals WHERE project=? AND signal=?", (scope, key))
+        db.execute("DELETE FROM catalog_evidence WHERE project=? AND signal=?", (scope, key))
         if count:
             db.execute("INSERT INTO catalog_signals VALUES(?,?)", (scope, key))
+            db.execute("INSERT INTO catalog_evidence VALUES(?,?,?,?)", (scope, key, count, time.time()))
         active = db.execute("SELECT enabled FROM catalog_choices WHERE project=? AND piece=?", (scope,key)).fetchone()
         if active and active[0]:
             db.execute("""INSERT INTO catalog_checks VALUES(?,?,?,?) ON CONFLICT(project,piece)
@@ -310,9 +334,8 @@ def signals(db, scope):
 
 
 def offer(db, scope, session, agent="claude"):
-    """The session-start message: a first-run welcome on this computer, then at most one offer.
-    In a folder without Git the basic protections come as one offer, since one at a time they would
-    take weeks to arrive."""
+    """The session-start message: a first-run welcome on this computer, then at most one offer, with
+    what was seen here that makes the piece worth turning on."""
     if not session:
         return
     if not db.in_transaction:
@@ -326,67 +349,168 @@ def offer(db, scope, session, agent="claude"):
     return {"systemMessage": text} if text else None
 
 
-def bundle_for(matches):
-    pieces = list(BASICS)
-    if "spreadsheets" in matches:
-        pieces.append("spreadsheet-check")
-    if "other-language" in matches:
-        pieces.append("reply-language")
-    return pieces
+def observed(db, scope, signal):
+    """How often the plugin saw a signal: counted here, or in the latest daily report. None for a fact
+    about the folder, such as having no Git, which has no count."""
+    row = db.execute("SELECT count FROM catalog_evidence WHERE project=? AND signal=?", (scope, signal)).fetchone()
+    if row:
+        return row[0]
+    latest = db.execute("SELECT report FROM snapshots ORDER BY day DESC LIMIT 1").fetchone()
+    value = json.loads(latest[0]).get(signal) if latest else None
+    return value if isinstance(value, int) and value > 0 else None
+
+
+REPLY_RULE = re.compile(
+    r"\b(?:repl(?:y|ies)|respon(?:d|ds|ses?)|answers?)\b[^\n]{0,80}?\b(?:korean|japanese|chinese|"
+    r"the user'?s (?:own )?language)\b|\b(?:korean|japanese|chinese)\b[^\n]{0,40}?\b(?:repl(?:y|ies)|"
+    r"respon(?:d|ses?))\b|(?:한국어|일본어|중국어)로\s*(?:답|대답|응답)|(?:답|대답|응답)[^\n]{0,30}?(?:한국어|일본어|중국어)",
+    re.IGNORECASE)
+IMPORT = re.compile(r"(?:^|\s)@((?:~|\.{1,2})?/?[^\s`'\"]+\.md)\b")
+
+
+def reply_language_set(scope):
+    """Whether Claude already replies in a chosen language: Claude Code's language setting, or an
+    instruction file the session loads, with the files it imports, that names the reply language.
+    reply-language would only add the same instruction twice there."""
+    for settings in (environment.claude_home() / "settings.json", Path(scope) / ".claude" / "settings.json",
+                     Path(scope) / ".claude" / "settings.local.json"):
+        try:
+            if json.loads(settings.read_text(encoding="utf-8")).get("language"):
+                return True
+        except (OSError, ValueError, AttributeError):
+            pass
+    queue = [(Path(p), 0) for p in environment.instructions(scope) if Path(p).suffix == ".md"]
+    seen = set()
+    while queue and len(seen) < 30:
+        path, depth = queue.pop(0)
+        try:
+            path = path.expanduser().resolve()
+            if path in seen or not path.is_file():
+                continue
+            seen.add(path)
+            text = path.read_text(encoding="utf-8", errors="replace")[:256_000]
+        except OSError:
+            continue
+        if REPLY_RULE.search(text):
+            return True
+        if depth < 5:   # Claude Code follows imports up to five hops
+            queue += [(Path(target) if target.startswith("~") else path.parent / target, depth + 1)
+                      for target in IMPORT.findall(text)]
+    return False
+
+
+def eligible(db, scope, matches, agent):
+    """Pieces that may be offered, most evident first: one whose signal was counted comes before one
+    offered for a fact about the folder. Never a piece chosen here, one the person asked never to be
+    offered again, one still waiting after a "later", or one another session is showing now. An offer
+    whose session never answered it within LATER[0] counts as put off, like a prompt that ignored it."""
+    now = time.time()
+    stale = db.execute("SELECT piece FROM catalog_offers WHERE project=? AND session IS NOT NULL AND offered<?",
+                       (scope, now - LATER[0])).fetchall()
+    for row in stale:
+        put_off(db, scope, row["piece"])
+    db.execute("UPDATE catalog_offers SET session=NULL WHERE project=? AND session IS NOT NULL AND offered<?",
+               (scope, now - LATER[0]))
+    chosen = {r[0] for r in db.execute("""SELECT piece FROM catalog_choices WHERE project=?
+                  UNION SELECT piece FROM catalog_offers WHERE project=? AND session IS NOT NULL""", (scope, scope))}
+    held = {r[0] for r in db.execute("SELECT piece FROM catalog_asks WHERE project=? AND (never=1 OR until>?)",
+                                      (scope, now))}
+    skip = CLAUDE_ONLY if agent == "codex" else ()
+    trial_running = db.execute("""SELECT 1 FROM catalog_choices c JOIN trials t ON c.trial=t.piece
+        WHERE c.project=? AND c.enabled=1 AND t.state='running' AND t.choice IS NULL""", (scope,)).fetchone()
+    found = []
+    for order, entry in enumerate(ENTRIES.values()):
+        if entry.id in chosen or entry.id in held or entry.id in skip or entry.detector not in matches:
+            continue
+        if entry.id in basic_rules.TERMINAL and not (environment.cjk_locale() or "broken-glyphs" in matches):
+            continue
+        if entry.trial and trial_running:
+            continue
+        if entry.id == "reply-language" and reply_language_set(scope):
+            continue
+        found.append((observed(db, scope, entry.detector) is None, order, entry))
+    return [entry for _, _, entry in sorted(found, key=lambda item: item[:2])]
+
+
+def evidence(db, scope, entry, lang):
+    """What an offer rests on: what was seen here, then why the piece helps where a source says so."""
+    typed = db.execute("SELECT value FROM metadata WHERE key='typed_language'").fetchone()
+    seen = texts.observation(entry.detector, observed(db, scope, entry.detector), lang,
+                             typed[0] if typed else None, rule=entry.kind == "check")
+    return " ".join(filter(None, (seen, texts.reason(entry.id, lang))))
 
 
 def _offer(db, scope, session, lang, agent):
     now = time.time()
-    # A bundle is one offer: its rows share one instant.
-    count, = db.execute("SELECT count(DISTINCT offered) FROM catalog_offers WHERE offered>?", (now - 7 * DAY,)).fetchone()
+    count, = db.execute("SELECT count(DISTINCT instant) FROM catalog_offer_log WHERE instant>?",
+                        (now - 7 * DAY,)).fetchone()
     if count >= WEEKLY_OFFERS:
         return None
-    known = {r[0] for r in db.execute("""SELECT piece FROM catalog_choices WHERE project=?
-                  UNION SELECT piece FROM catalog_offers WHERE project=?""", (scope, scope))}
     matches = signals(db, scope)
-    skip = CLAUDE_ONLY if agent == "codex" else ()
-    if "nogit" in matches:
-        if "spreadsheets" not in matches and sheets.present(scope):
-            db.execute("INSERT OR IGNORE INTO catalog_signals VALUES(?,?)", (scope, "spreadsheets"))
-            matches.add("spreadsheets")
-        pieces = [p for p in bundle_for(matches) if p not in known and p in ENTRIES]
-        if len(pieces) >= 2:
-            for piece in pieces:
-                db.execute("INSERT INTO catalog_offers VALUES(?,?,?,?)", (scope, piece, now, session))
-            return texts.bundle(pieces, lang)
-    for entry in ENTRIES.values():
-        if entry.id in known or entry.id in skip or entry.detector not in matches:
-            continue
-        if entry.id in basic_rules.TERMINAL and not (environment.cjk_locale() or "broken-glyphs" in matches):
-            continue
-        if entry.trial and db.execute("""SELECT 1 FROM catalog_choices c JOIN trials t ON c.trial=t.piece
-            WHERE c.project=? AND c.enabled=1 AND t.state='running' AND t.choice IS NULL""", (scope,)).fetchone():
-            continue
-        db.execute("INSERT INTO catalog_offers VALUES(?,?,?,?)", (scope, entry.id, now, session))
-        return texts.offer(entry, lang, entry.trial)
-    return None
+    if "nogit" in matches and "spreadsheets" not in matches and sheets.present(scope):
+        db.execute("INSERT OR IGNORE INTO catalog_signals VALUES(?,?)", (scope, "spreadsheets"))
+        matches.add("spreadsheets")
+    candidates = eligible(db, scope, matches, agent)
+    if not candidates:
+        return None
+    entry = candidates[0]
+    row = db.execute("SELECT declines FROM catalog_asks WHERE project=? AND piece=?", (scope, entry.id)).fetchone()
+    db.execute("INSERT OR REPLACE INTO catalog_offers VALUES(?,?,?,?)", (scope, entry.id, now, session))
+    db.execute("INSERT INTO catalog_offer_log VALUES(?)", (now,))
+    db.execute("DELETE FROM catalog_offer_log WHERE instant<?", (now - 30 * DAY,))
+    step = min(row[0] if row else 0, len(LATER) - 1)
+    shown = texts.shown_language(entry.id, lang)
+    return texts.offer(entry, shown, entry.trial, evidence(db, scope, entry, shown), step)
 
 
 def answer(db, scope, session, prompt):
-    """A yes to the offer shown at this session's start turns its pieces on. Only the first prompt
-    after the offer counts, so a later "yes" to something else cannot turn anything on."""
+    """The first prompt after the offer shown at this session's start answers it: "yes" turns the piece
+    on, "never" stops offering it, and "later", a bare "no" or a prompt about something else offers it
+    again after a wait that grows with each decline (LATER). Only that first prompt counts, so a later
+    "yes" to something else cannot turn anything on."""
     rows = db.execute("SELECT piece FROM catalog_offers WHERE project=? AND session=?", (scope, session)).fetchall()
     if not rows:
         return
     db.execute("UPDATE catalog_offers SET session=NULL WHERE project=? AND session=?", (scope, session))
-    if not texts.YES.match(prompt.strip()):
-        return
     lang = texts.language(db)
     pieces = [r["piece"] for r in rows]
-    if pieces == ["test-outcomes"]:
-        return {"systemMessage": texts.choose_test(lang)}
-    turned = [p for p in pieces if p != "test-outcomes"]
-    for piece in turned:
-        configure(db, scope, piece, True)
-    return {"systemMessage": texts.enabled(turned, lang),
-            "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext":
-                "This reply answered the harness-trials offer shown at the session start and turned on: "
-                + ", ".join(turned) + ". Acknowledge it in one short sentence in the user's language."}}
+    kind = texts.reply_kind(prompt)
+    if kind == "yes":
+        if pieces == ["test-outcomes"]:
+            return {"systemMessage": texts.choose_test(lang)}
+        turned = [p for p in pieces if p != "test-outcomes"]
+        for piece in turned:
+            configure(db, scope, piece, True)
+        return _acknowledged(texts.enabled(turned, lang), "and turned on: " + ", ".join(turned))
+    if kind == "never":
+        for piece in pieces:
+            db.execute("""INSERT INTO catalog_asks(project,piece,never) VALUES(?,?,1)
+                          ON CONFLICT(project,piece) DO UPDATE SET never=1""", (scope, piece))
+        return _acknowledged(texts.never(pieces, lang), "so it is never offered again")
+    step = 0
+    for piece in pieces:
+        step = put_off(db, scope, piece)
+    if kind in ("later", "no"):
+        return _acknowledged(texts.later(pieces, step, lang), "so it is offered again later")
+    return None
+
+
+def put_off(db, project, piece):
+    """Record one more "later" for an offer and return the step of LATER it now waits. A proposal to
+    test one of the user's own hooks is kept under the project ''."""
+    row = db.execute("SELECT declines FROM catalog_asks WHERE project=? AND piece=?", (project, piece)).fetchone()
+    declines = (row[0] if row else 0) + 1
+    step = min(declines, len(LATER)) - 1
+    db.execute("""INSERT INTO catalog_asks(project,piece,declines,until) VALUES(?,?,?,?)
+                  ON CONFLICT(project,piece) DO UPDATE SET declines=excluded.declines, until=excluded.until""",
+               (project, piece, declines, time.time() + LATER[step]))
+    return step
+
+
+def _acknowledged(message, what):
+    return {"systemMessage": message, "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext":
+            "This reply answered the harness-trials offer shown at the session start, " + what + ". It asks for "
+            "nothing else. Acknowledge it in one short sentence in the user's language."}}
 
 
 def assigned(db, scope, entry, session):
@@ -404,6 +528,7 @@ BROKEN_GLYPHS = re.compile(r"(글자가?\s*깨|문자가?\s*깨|깨져\s*(보|�
 
 
 def operational_signals(db, scope, event):
+    """Count what this hook event shows about the work here, so an offer can say what it rests on."""
     name = event.get("hook_event_name")
     prompt = event.get("prompt") or ""
     tool = event.get("tool_name")
@@ -412,6 +537,8 @@ def operational_signals(db, scope, event):
         matches.append("compact")
     elif name == "PreToolUse" and tool == "Agent":
         matches.append("subagents")   # the subagent pieces are offered once this project uses one
+    elif name == "PreToolUse" and tool == "Bash":
+        matches.append("commands")    # dangerous-command is offered once Claude runs commands here
     elif name == "UserPromptSubmit":
         texts.remember(db, prompt)
         if workflows.BUG.search(prompt):
@@ -423,14 +550,22 @@ def operational_signals(db, scope, event):
         if SHEET_WORDS.search(prompt):
             matches.append("spreadsheets")
     elif name == "PostToolUse":
-        # The privacy piece is offered once numbers it would have kept out reached the conversation.
-        if privacy.total(privacy.count(privacy.output_text(event)[:2_000_000])):
-            matches.append("personal-ids")
         path = (event.get("tool_input") or {}).get("file_path") or ""
         if Path(path).suffix.lower() in sheets.SUFFIXES:
             matches.append("spreadsheets")
-    for signal in matches:
-        db.execute("INSERT OR IGNORE INTO catalog_signals VALUES(?,?)", (scope, signal))
+    if not matches:
+        return
+    if name == "PreToolUse":
+        # A protection decides right after this: a busy registry costs the count, never the decision.
+        db.execute("PRAGMA busy_timeout = 200")
+    try:
+        for signal in matches:
+            db.execute("INSERT OR IGNORE INTO catalog_signals VALUES(?,?)", (scope, signal))
+            db.execute("""INSERT INTO catalog_evidence VALUES(?,?,1,?) ON CONFLICT(project,signal)
+                          DO UPDATE SET count=count+1, last=excluded.last""", (scope, signal, time.time()))
+    finally:
+        if name == "PreToolUse":
+            db.execute("PRAGMA busy_timeout = 10000")
 
 
 APP = (Path(__file__).resolve().parent / "app.py").as_posix()
@@ -512,29 +647,6 @@ def sheet_check(db, scope, sid, event):
         return None
     return ("Spreadsheet check after this step (before = when the user's latest message arrived):\n" + "\n".join(lines) +
             "\nTell the user these numbers in plain words, and fix any change they did not ask for.")
-
-
-def id_check(event):
-    """A denial reason when a tool would show Claude a file holding resident registration or card
-    numbers: the Read tool, a printing command in Bash, or a Grep that prints matching lines."""
-    tool = event.get("tool_name")
-    data = event.get("tool_input") or {}
-    cwd = Path(event.get("cwd") or ".")
-    if tool == "Read" and data.get("file_path"):
-        files = [cwd / data["file_path"]]
-    elif tool == "Bash":
-        files = privacy.shown_files(data.get("command") or "", cwd)
-    elif tool == "Grep" and (data.get("output_mode") or "files_with_matches") == "content":
-        files = privacy.files_under(cwd / (data.get("path") or "."), data.get("glob"))
-    else:
-        return None
-    if files is None:
-        return privacy.TOO_MANY
-    for path in files:
-        counts = privacy.in_file(path)
-        if privacy.total(counts):
-            return privacy.READ_REASON.format(what=privacy.described(counts))
-    return None
 
 
 def merge_base(scope):
@@ -639,11 +751,6 @@ def dispatch(db, event, skip=()):
                 if name == "PreCompact":
                     return hint
                 hints.append(hint)
-        if name == "PostToolUse" and piece == "personal-id":
-            counts = privacy.count(privacy.output_text(event)[:2_000_000])
-            if privacy.total(counts):
-                hints.append(privacy.SHOWN_HINT.format(what=privacy.described(counts)))
-                quietly(record, db, scope, piece, "shown")
         if name == "PostToolUse" and piece == "spreadsheet-check":
             hint = quietly(sheet_check, db, scope, sid, event)
             if hint:
@@ -706,11 +813,6 @@ def _before_tool(db, scope, sid, event, active):
             reason = subagents.persist_check(event)
         if tool in protection.EDIT_TOOLS and piece == "protected-write":
             reason = protection.protected_write(event, scope)
-        if piece == "personal-id":
-            try:
-                reason = id_check(event)
-            except Exception:   # a check that cannot read the call holds it, as the other protections do
-                reason = privacy.UNCHECKED
         if piece == "send-guard":
             reason = outbound.check(db, scope, sid, tool)
         if reason:
