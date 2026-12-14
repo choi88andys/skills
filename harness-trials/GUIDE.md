@@ -8,7 +8,7 @@ Harness Trials adds small helpers, called pieces, to Claude Code. Each piece cha
 
 - Claude starts each reply with the answer in one plain sentence, then the details.
 - When a long conversation is shortened to make room, your decisions and exact words are saved first and given back after, so you need not repeat them.
-- A recognized command that would delete work beyond recovery, or send your files off the computer, is stopped before it runs.
+- A recognized command that would delete work beyond recovery, or send your files off the computer, is stopped before it runs. A stopped delete points Claude to the Trash where the computer has one.
 
 Nothing turns on without your yes. Some pieces are then tried on your own sessions and stay only if they help you.
 

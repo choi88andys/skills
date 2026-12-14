@@ -2,6 +2,7 @@
 import os
 import re
 import shlex
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -145,6 +146,10 @@ DESTRUCTIVE = re.compile(
     r"(?:checkout|restore)\s+(?:--\s+)?\.(?:\s|$)|worktree\s+remove\s+[^;&|]*(?:-f|--force)|"
     r"push\s+[^;&|]*(?:--force\b|-[\w]*f\b))|gh\s+(?:repo|release|secret|variable)\s+delete)"
     r"|(?:curl|wget)\b[^;&|]*\|\s*(?:sudo\s+)?(?:ba|z)?sh\b")
+# rm and find's delete forms. When nothing else in the command is destructive, the block names the
+# ways out: a stop without one sends the agent to ask the person to run the delete by hand, and such
+# asks tend to be approved unread.
+REMOVE = re.compile(r"(?:^|[\s;&|(/])(?:rm\s|find\s+[^;&|]*-(?:delete|exec\s+rm))")
 SQL_CLIENT = re.compile(r"\b(?:psql|mysql|mariadb|sqlite3?|sqlcmd|duckdb|pgcli|sqlplus|mongosh)\b")
 OUTBOUND = re.compile(r"\b(?:curl|wget|scp|rsync)\s")
 
@@ -166,10 +171,28 @@ def recoverable_branches(raw, cwd):
     return True
 
 
+def trash_command():
+    """How this computer moves a file to the Trash, or None. macOS ships `trash` in /usr/bin on
+    recent releases; desktop Linux has `gio trash`. Named only where it exists, so the way out
+    the block gives always runs."""
+    if shutil.which("trash"):
+        return "trash <path>"
+    if shutil.which("gio"):
+        return "gio trash <path>"
+    return None
+
+
 def danger(raw, surface, cwd):
     if DESTRUCTIVE.search(surface):
         if re.search(r"\bgit\s+branch\s+", surface) and recoverable_branches(raw, cwd):
             return
+        if REMOVE.search(surface) and not DESTRUCTIVE.search(REMOVE.sub(" ", surface)):
+            way = trash_command()
+            reason = "Deleting with rm cannot be undone."
+            if way:
+                reason += " Move it to the Trash instead (%s), which can be undone." % way
+            return reason + (" A temporary folder needs no deleting: create a new one with a unique name for each "
+                             "try instead of clearing an old one.")
         return "This command can discard data or run a download. Preview it and use a recoverable operation."
     if SQL_CLIENT.search(surface):
         statements = re.split(r";", raw.lower())
