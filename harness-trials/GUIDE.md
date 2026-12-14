@@ -75,6 +75,17 @@ A choice belongs to one project folder on this computer, except about-me, work-f
 - **wait-alerts**: asked once for the computer. A notification on your screen when Claude asks for permission or finishes, so you can work in another program meanwhile. On Windows it has not yet been tried on a real PC.
 - **routines**: say "save this as a routine" and Claude writes the job's steps to `routines/NAME.md`, with the inputs that change (such as the month) on top. Next time, call it by name.
 - **standing-rules**: when you give the same instruction in three conversations, Claude suggests writing it once into the folder's instruction file. Only rules that give a wrong result when missed, such as units or rounding.
+- **change-receipt**: after changing files, Claude says which files, where in them, and what they were before and after. A reply that does not say is sent back once.
+- **cite-law**: with a question about tax law, deductions or deadlines, Claude gives a source and a date for each rule, or says it has not checked it.
+- **scan-totals**: numbers read from a scan or a photo are checked against the total printed on it, with a list of values for you to check.
+- **excel-open**: Claude does not write to a file you have open in Excel or Word; it asks you to close it first.
+- **keep-originals**: a spreadsheet that was in the folder before the conversation stays as it was, and the result goes into a new file with the date; say so to change the original itself. Someone else's Word document gets tracked changes.
+- **whole-file**: when a file was too big to read at once, Claude computes over the whole file, not the part it saw.
+- **color-meaning**: when you point to colored cells, Claude finds them in the file and suggests a column that keeps what the color means.
+- **money-rounding**: amounts are computed with your rounding rule and Decimal, so totals match your accounting program to the won.
+- **pdf-tools**: when a folder has a PDF over 10 pages and the program to read it in parts is missing, you are told what to install.
+- **reader-first**: before drafting a document, Claude says who it is for, what it is for and how long it will be.
+- **fresh-eyes**: before you send something, a fresh reader looks it over and points out only what is unclear or could be misread.
 - **brief-first**: when you ask for a plan or PRD without a reference file, Claude first asks a few multiple-choice questions, writes the answers into BRIEF.md, and drafts from that file in a new conversation.
 - **answer-first**: Claude leads with the answer in one plain sentence.
 - **compaction-checkpoint**: your decisions survive when a long conversation is shortened.

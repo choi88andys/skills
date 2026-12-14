@@ -43,6 +43,17 @@ NAMES_KO = {
     "wait-alerts": "기다릴 때 알림 받기",
     "routines": "매달 하는 일을 루틴으로",
     "standing-rules": "반복하는 지시를 파일에 적기",
+    "change-receipt": "바꾼 곳을 영수증처럼 말하기",
+    "cite-law": "세법 답에 출처와 기준일 붙이기",
+    "scan-totals": "스캔 숫자는 합계와 맞춰 보기",
+    "excel-open": "열린 파일에 쓰지 않기",
+    "keep-originals": "원본 지키기",
+    "whole-file": "큰 파일은 전체로 계산하기",
+    "color-meaning": "색의 뜻은 column으로 남기기",
+    "money-rounding": "금액은 반올림 규칙대로",
+    "pdf-tools": "긴 PDF 읽을 준비",
+    "reader-first": "읽을 사람부터 밝히기",
+    "fresh-eyes": "보내기 전에 새 눈으로 읽기",
 }
 PLAIN_KO = {
     "file-history": "메시지를 보낼 때마다 이 폴더에서 바뀐 파일을 이 컴퓨터에 보관해요. "
@@ -88,6 +99,20 @@ PLAIN_KO = {
                 "다음 달에 그 이름으로 부르면 같은 순서로 해요.",
     "standing-rules": "여러 대화에서 같은 지시를 하면 Claude가 지시 파일에 한 줄로 적어 두자고 해요. "
                       "그다음부터는 다시 말하지 않아도 돼요.",
+    "change-receipt": "Claude가 파일을 바꾸면 어느 파일의 어디를 어떻게 바꿨는지 영수증처럼 말해요.",
+    "cite-law": "세법, 공제, 신고 기한을 물으면 Claude가 규칙마다 출처와 기준일을 붙여요. "
+                "확인하지 못한 것은 확인하지 않았다고 말해요.",
+    "scan-totals": "스캔이나 사진에서 숫자를 옮기면 Claude가 문서에 찍힌 합계와 맞춰 봐요. "
+                   "직접 확인할 값은 목록으로 보여 드려요.",
+    "excel-open": "엑셀이나 워드에서 열어 둔 파일에는 쓰지 않고, 먼저 닫아 달라고 해요.",
+    "keep-originals": "받은 스프레드시트는 그대로 두고, 결과는 날짜를 붙인 새 파일에 저장해요. "
+                      "다른 사람의 워드 파일은 변경 내용 추적으로 고쳐요.",
+    "whole-file": "파일이 너무 커서 한 번에 다 읽지 못하면, Claude가 일부만 보고 계산하지 않고 전체로 계산해요.",
+    "color-meaning": "색칠한 cell을 말하면 Claude가 파일에서 그 cell을 찾아요. 색의 뜻을 적어 둘 column도 제안해요.",
+    "money-rounding": "금액을 계산할 때 정해 둔 반올림 규칙을 써요. 그래서 합계가 회계 프로그램과 원 단위까지 맞아요.",
+    "pdf-tools": "긴 PDF를 나눠 읽는 데 필요한 프로그램이 없으면, 무엇을 설치할지 알려 드려요.",
+    "reader-first": "문서를 쓰기 전에 Claude가 누가 읽을지, 무엇에 쓸지, 얼마나 길게 쓸지 한 줄로 먼저 말해요.",
+    "fresh-eyes": "보내기 전에 새로 읽는 사람이 한 번 훑어보고, 헷갈리거나 오해할 부분만 알려 드려요.",
 }
 TERMS = {
     "en": " Claude uses it in about four of five sessions to compare, and turns it off by itself after "
@@ -147,6 +172,24 @@ SEEN = {
                      "이 폴더에서 월이나 기간을 넣은 여러 단계 요청이 {n}개 대화에서 있었어요."),
     "repeated-rules": ("The same standing instruction came up in 3 or more conversations here: {n}.",
                        "이 폴더의 대화 3개 이상에서 같은 지시를 다시 한 것이 {n}가지 있어요."),
+    "unnamed-changes": ("Replies here that changed files without naming where: {n}.",
+                        "이 폴더에서 파일을 바꾸고도 어디를 바꿨는지 말하지 않은 답이 {n}번 있었어요."),
+    "law-questions": ("Requests here about tax or law: {n}.", "이 폴더에서 세법이나 법을 묻는 요청이 {n}번 있었어요."),
+    "scan-reads": ("PDFs or images Claude read here: {n}.", "이 폴더에서 Claude가 PDF나 사진을 읽은 일이 {n}번 있었어요."),
+    "open-files": ("Writes here to a file open in another program: {n}.",
+                   "이 폴더에서 다른 프로그램에 열린 파일에 쓰려 한 일이 {n}번 있었어요."),
+    "original-writes": ("Writes here over a file that was here before the conversation: {n}.",
+                        "이 폴더에서 대화 전부터 있던 파일 위에 쓰려 한 일이 {n}번 있었어요."),
+    "partial-reads": ("Files here read only in part: {n}.", "이 폴더에서 파일을 일부만 읽은 일이 {n}번 있었어요."),
+    "color-requests": ("Spreadsheet requests here about cell colors: {n}.",
+                       "이 폴더에서 cell 색을 말한 스프레드시트 요청이 {n}번 있었어요."),
+    "float-money": ("Scripts here that wrote a spreadsheet with round() or float(): {n}.",
+                    "이 폴더에서 반올림 규칙 없이 금액을 계산해 파일에 쓴 스크립트가 {n}번 있었어요."),
+    "long-pdfs": ("PDFs here over 10 pages that Claude cannot read in parts yet: {n}.",
+                  "이 폴더에 Claude가 아직 나눠 읽지 못하는 10쪽 넘는 PDF가 {n}개 있어요."),
+    "doc-requests": ("Requests here to draft a document: {n}.", "이 폴더에서 문서를 써 달라는 요청이 {n}번 있었어요."),
+    "send-checks": ("Checks before sending, asked for or held here: {n}.",
+                    "이 폴더에서 보내기 전에 확인하거나 보내기를 멈춘 일이 {n}번 있었어요."),
 }
 FACTS = {
     "spreadsheets": ("This folder holds Excel or CSV files.", "이 폴더에 엑셀이나 CSV 파일이 있어요."),
@@ -202,6 +245,30 @@ REASONS = {
     "standing-rules": ("Claude Code's guide says to write a rule down when you type the correction you typed last "
                        "session (Claude Code docs).",
                        "지난 대화에서 한 정정을 또 하고 있다면 지시 파일에 적을 때라고 해요(Claude Code 문서)."),
+    "change-receipt": ("Claude respects scope when scope is stated, and a diff shows what changed (Claude Code docs).",
+                       "바꾼 내용을 보여 달라고 하면 Claude가 범위를 지킨다고 해요(Claude Code 문서)."),
+    "cite-law": ("Making Claude cite a source for each claim makes its answer checkable (Anthropic docs).",
+                 "주장마다 출처를 달게 하면 답을 확인할 수 있다고 해요(Anthropic 문서)."),
+    "scan-totals": ("Anthropic advises human oversight when reading images needs perfect precision (Anthropic docs).",
+                    "숫자를 정확히 읽어야 하는 이미지 작업은 사람이 확인하라고 해요(Anthropic 문서)."),
+    "excel-open": ("Excel keeps a lock file beside a file it has open (Microsoft docs).",
+                   "엑셀은 연 파일 옆에 잠금 파일을 만들어요(Microsoft 문서)."),
+    "keep-originals": ("Keeping raw files untouched lets you rerun the work from the start (PLOS Computational Biology).",
+                       "원본 자료를 그대로 둬야 처음부터 다시 할 수 있다고 해요(PLOS Computational Biology)."),
+    "whole-file": ("Over the size limit, Claude gets only the first page of a file with a PARTIAL view notice "
+                   "(Claude Code docs).",
+                   "파일이 크면 Claude는 앞부분만 받고, 일부만 읽었다는 표시가 붙어요(Claude Code 문서)."),
+    "color-meaning": ("A color carries no meaning another program can read; a column with an indicator does "
+                      "(Karl Broman, data organization).",
+                      "색은 다른 프로그램이 읽지 못해서, 뜻을 담은 column을 따로 두라고 해요(Karl Broman)."),
+    "money-rounding": ("Python's decimal is preferred in accounting, which needs exact equality (Python docs).",
+                       "회계처럼 정확히 맞아야 하는 계산에는 decimal을 쓰라고 해요(Python 문서)."),
+    "pdf-tools": ("Claude Code reads a PDF over 10 pages in parts, and that needs pdftoppm (Claude Code docs).",
+                  "10쪽 넘는 PDF는 나눠 읽는데, 그러려면 pdftoppm이 있어야 해요(Claude Code 문서)."),
+    "reader-first": ("Saying how you will use the result helps choose its length, detail and order (OpenAI docs).",
+                     "결과를 어디에 쓸지 밝히면 길이와 순서를 맞추기 쉽다고 해요(OpenAI 문서)."),
+    "fresh-eyes": ("A second session is the easiest independent reviewer you can get (Claude Code docs).",
+                   "새 대화가 가장 쉽게 얻는 독립된 검토자라고 해요(Claude Code 문서)."),
 }
 
 
@@ -368,6 +435,15 @@ ALERTS = {
 
 def alert(moment, lang):
     return ALERTS[moment][1 if lang == "ko" else 0]
+
+
+def pdf_tools(lang):
+    """pdf-tools' line at a session start in a folder with a long PDF and no pdftoppm."""
+    if lang == "ko":
+        return ("이 폴더에 10쪽이 넘는 PDF가 있는데, 나눠 읽는 데 필요한 pdftoppm이 없어요. "
+                "설치해 달라고 하면 Claude가 도와 드려요.")
+    return ("This folder has a PDF over 10 pages, and pdftoppm, which reading it in parts needs, is missing. Ask "
+            "Claude to install it.")
 
 
 def work_folder(lang, agent):
