@@ -139,7 +139,7 @@ class CodexHookTest(unittest.TestCase):
     def test_test_outcomes_never_runs_for_codex(self):
         with trials.database() as db:
             seen = []
-            with patch.object(catalog, "dispatch", side_effect=lambda db, e, skip=(): seen.append(skip)):
+            with patch.object(catalog, "dispatch", side_effect=lambda db, e, skip=(), agent="claude": seen.append(skip)):
                 app.codex_catalog(db, self.event(hook_event_name="Stop"))
             self.assertIn("test-outcomes", seen[0])
 

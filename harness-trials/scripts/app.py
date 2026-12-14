@@ -232,6 +232,7 @@ def codex_start(db, event):
     child.stdin.close()
     session = event.get("session_id")
     db.execute("UPDATE catalog_offers SET session=NULL WHERE session=?", (session,))
+    catalog.session_started(db, event)
     db.commit()
     return notice(db) or catalog.offer(db, catalog.scope_for(db, event.get("cwd") or Path.cwd()), session, agent="codex")
 
@@ -258,7 +259,7 @@ def codex_catalog(db, event):
                     "protection cannot judge it. Send the edit as a patch with file headers."}}
     hints = []
     for one in events:
-        result = catalog.dispatch(db, one, skip=("test-outcomes", *catalog.CLAUDE_ONLY))
+        result = catalog.dispatch(db, one, skip=("test-outcomes", *catalog.CLAUDE_ONLY), agent="codex")
         if not result:
             continue
         out = result.get("hookSpecificOutput") or {}
@@ -362,6 +363,7 @@ def execute(args, db):
             session = event.get("session_id")
             db.execute("UPDATE catalog_offers SET session=NULL WHERE session=?", (session,))
             db.execute("UPDATE proposals SET offered_to=NULL WHERE offered_to=?", (session,))
+            catalog.session_started(db, event)
             db.commit()
             return (notice(db) or proposal(db, session) or due_proposal(db, session) or
                     catalog.offer(db, catalog.scope_for(db, event.get("cwd") or Path.cwd()), event.get("session_id"),
@@ -377,6 +379,8 @@ def execute(args, db):
             record_end(db, event)
         elif args.event == "permission":
             db.execute("INSERT INTO prompts(instant) VALUES(?)", (time.time(),))
+            if catalog.on_anywhere(db, "wait-alerts"):
+                catalog.quietly(catalog.alert, db, "permission", "claude")
     elif args.action == "catalog":
         return catalog.execute(db, args)
     elif args.action == "history":

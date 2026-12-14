@@ -62,7 +62,7 @@ Now and then, at the start of a session, a message asks whether to turn one piec
 
 A piece is not offered where it would change nothing: reply-language stays away when Claude Code's language setting or your instruction files already say which language to reply in.
 
-A choice belongs to one project folder on this computer, except about-me, which is asked once for the computer.
+A choice belongs to one project folder on this computer, except about-me, work-folder and wait-alerts, which are asked once for the computer.
 
 ## Pieces that help without code
 
@@ -70,6 +70,11 @@ A choice belongs to one project folder on this computer, except about-me, which 
 - **plain-words**: Claude explains without commands or technical terms, and mentions a feature when it would help you. It is offered in a folder without Git, and anywhere right after you tell about-me that you do not write code. It is tried before it stays.
 - **restate-goal**: with a short request, Claude first says in one line what it understood (the goal, what done looks like, what must not change), then starts without waiting.
 - **samples-first**: when many files or rows change the same way, Claude changes two or three first, checks and shows them, then goes on unless something looks wrong. Ask it to wait after the samples if you want to look first.
+- **work-folder**: asked once for the computer. When a conversation starts in your home folder, on the Desktop or in Downloads, you get one line, at most once a day, suggesting a folder for the job. Started there, Claude stops asking whether to trust the folder.
+- **fresh-start**: when a correction keeps missing, Claude first asks for one wrong item and the value you expect, then writes a better request and suggests a new conversation. In a long conversation it suggests one for unrelated work. The old conversation stays and `/resume` opens it. Once you start new conversations yourself three times, it stops.
+- **wait-alerts**: asked once for the computer. A notification on your screen when Claude asks for permission or finishes, so you can work in another program meanwhile. On Windows it has not yet been tried on a real PC.
+- **routines**: say "save this as a routine" and Claude writes the job's steps to `routines/NAME.md`, with the inputs that change (such as the month) on top. Next time, call it by name.
+- **standing-rules**: when you give the same instruction in three conversations, Claude suggests writing it once into the folder's instruction file. Only rules that give a wrong result when missed, such as units or rounding.
 - **brief-first**: when you ask for a plan or PRD without a reference file, Claude first asks a few multiple-choice questions, writes the answers into BRIEF.md, and drafts from that file in a new conversation.
 - **answer-first**: Claude leads with the answer in one plain sentence.
 - **compaction-checkpoint**: your decisions survive when a long conversation is shortened.

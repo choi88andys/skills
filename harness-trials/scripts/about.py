@@ -56,7 +56,7 @@ def block(note):
     return f"{START}\n## About me\n{note.strip()}\n{END}\n"
 
 
-def _write(path, text):
+def write(path, text):
     """Replace the file in one step, so a reader never sees half a file; keep its permissions."""
     handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=".about-me-", suffix=".tmp")
     try:
@@ -89,7 +89,7 @@ def save(note):
             text = BLOCK.sub(lambda _: block(note), text, count=1)
         else:
             text = (text.rstrip("\r\n") + "\n\n" if text.strip() else "") + block(note)
-        _write(path, text)
+        write(path, text)
         done.append(str(path))
     return done, skipped
 
