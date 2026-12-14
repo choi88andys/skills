@@ -66,6 +66,23 @@ UNDO = re.compile(r"되돌려|되돌리|원래대로|원상\s*복구|복구|복�
                   r"|\b(?:undo|restore|revert|roll\s*back)\b", re.IGNORECASE)
 SHEET_WORDS = re.compile(r"엑셀|스프레드시트|시트|전표|거래\s*내역|통장|카드\s*내역|매입|매출|원장|"
                          r"\b(?:xlsx?|csv|tsv|excel|spreadsheets?)\b", re.IGNORECASE)
+# A long command typed out again session after session belongs in a script file. Claude Code runs a
+# command joined with pipes, && or ; without asking only when every part of it is allowed, and keeps
+# one command approved for the project once the user says not to ask again
+# (code.claude.com/docs/en/permissions). A command counts when it has 200 characters or more and pipes,
+# chains, loops, feeds a heredoc or runs inline code; one that only runs a script file is already where
+# it belongs. Two runs share a shape when they differ only in paths and numbers (command_shape).
+REPEATED = "repeated-commands"
+LONG_COMMAND = 200
+COMPOUND = re.compile(r"\||&&|;\s*\S|\bfor\b|\bwhile\b|<<|\b(?:python3?|py|node|ruby|perl)\s+-[ce]\b|\bjq\s+-[rc]")
+SCRIPT_RUN = re.compile(r"^\s*(?:(?:bash|sh|zsh|python3?|py(?:\s+-3)?|node|pwsh|powershell)\s+)?[\w.~/\\:-]*"
+                        r"\.(?:sh|py|js|ps1)\b[^|;&<]*$")
+REPEAT_SESSIONS = 3
+REPEAT_WINDOW = 30 * DAY
+REPEAT_INSTRUCTION = (
+    "When a long command has been typed out in several sessions, save it as a script file in the project, "
+    "with the parts that change as arguments, and run the script from then on instead of typing the command "
+    "again. Tell the user in one plain sentence what the script does.")
 NEW_PIECES = (
     Entry("file-history", "hook", "safety", "safety", "nogit",
           "Before each prompt, copy the files of a folder without Git that changed since their last copy, "
@@ -104,6 +121,13 @@ PIECES = (
     Entry("dangerous-command", "hook", "safety", "safety", "commands",
           "Stop recognized destructive shell operations and suspicious outgoing transfers.", "",
           plain="A recognized command that would delete work beyond recovery, or send your files off the computer, is stopped before it runs."),
+    Entry(REPEATED, "hook", "workflow", "computed", REPEATED,
+          "Keep a hash of each long command's shape, never its text. When a shape that ran in three or more "
+          "sessions here within 30 days runs again, tell Claude to save it as a script file in the project and "
+          "run that instead. Record each hint, and each later session that typed a hinted command out again.",
+          REPEAT_INSTRUCTION,
+          plain="When Claude types out the same long command again in another conversation, it saves the command "
+                "as a script file in this folder and runs that from then on, so the work runs the same way each time."),
     Entry("protected-write", "hook", "concurrent work", "safety", "git",
           "Block edits on the default, main, master and develop branches.", "",
           plain="Claude does not edit the main line of a project (main, master, develop), so unfinished work never lands there by accident."),
@@ -168,6 +192,10 @@ CREATE TABLE IF NOT EXISTS catalog_asks (
 CREATE TABLE IF NOT EXISTS catalog_offer_log (instant REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS catalog_evidence (
     project TEXT, signal TEXT, count INTEGER NOT NULL, last REAL, PRIMARY KEY(project,signal));
+-- A hash of a long command's shape per session that ran it, never the command: repeated-commands' evidence.
+CREATE TABLE IF NOT EXISTS catalog_commands (
+    project TEXT, shape TEXT, session TEXT, instant REAL NOT NULL, hinted INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(project,shape,session));
 """ + "".join(f"""
 UPDATE OR IGNORE catalog_choices SET piece='{new}' WHERE piece='{old}';
 DELETE FROM catalog_choices WHERE piece='{old}';
@@ -259,9 +287,14 @@ def describe(db, scope):
         if entry.id in MODAL:
             # What the check recorded here, so a user can judge the observe records before blocking.
             item["mode"] = modes.get(entry.id, "observe")
+        if entry.id in MODAL or entry.id == REPEATED:
+            # repeated-commands' effect: "shown" for a first hint, "returned" for a hinted command that a
+            # later session typed out again instead of running the script.
             item["recorded"] = {r["event"]: r["n"] for r in db.execute(
                 "SELECT event, count(*) AS n FROM catalog_events WHERE project=? AND piece=? GROUP BY event",
                 (scope, entry.id))}
+        if entry.id == REPEATED:
+            item["repeated_now"] = count_repeats(db, scope)
         result.append(item)
     return result
 
@@ -316,6 +349,7 @@ def configure(db, scope, piece, enabled):
 
 
 def signals(db, scope):
+    count_repeats(db, scope, store=True)   # commands that left the 30-day window no longer count
     latest = db.execute("SELECT report FROM snapshots ORDER BY day DESC LIMIT 1").fetchone()
     result = {"install"}
     result.update(r[0] for r in db.execute("SELECT signal FROM catalog_signals WHERE project=?", (scope,)))
@@ -527,6 +561,64 @@ BROKEN_GLYPHS = re.compile(r"(글자가?\s*깨|문자가?\s*깨|깨져\s*(보|�
                            r"|文字化け|乱码)", re.IGNORECASE)
 
 
+def command_shape(command):
+    """What stays the same between two runs of the same work: the command with paths, numbers and long
+    hex ids replaced by placeholders, inside quotes too. Quoted text itself stays: two commit messages
+    are two pieces of work, and taking them out made every long `git commit -m` one repeated command."""
+    shape = re.sub(r"(?:~|/)[\w./@%+-]*", "P", command)
+    shape = re.sub(r"\b[0-9a-f]{7,}\b|\b\d+\b", "N", shape)
+    return " ".join(shape.split())
+
+
+def count_repeats(db, scope, store=False):
+    """How many command shapes ran in REPEAT_SESSIONS or more sessions here within REPEAT_WINDOW, the
+    evidence a repeated-commands offer shows. `store` keeps it as this project's signal and count."""
+    repeated, = db.execute("""SELECT count(*) FROM (SELECT shape FROM catalog_commands WHERE project=? AND instant>=?
+                              GROUP BY shape HAVING count(*)>=?)""",
+                           (scope, time.time() - REPEAT_WINDOW, REPEAT_SESSIONS)).fetchone()
+    if store:
+        db.execute("DELETE FROM catalog_signals WHERE project=? AND signal=?", (scope, REPEATED))
+        db.execute("DELETE FROM catalog_evidence WHERE project=? AND signal=?", (scope, REPEATED))
+        if repeated:
+            db.execute("INSERT INTO catalog_signals VALUES(?,?)", (scope, REPEATED))
+            db.execute("INSERT INTO catalog_evidence VALUES(?,?,?,?)", (scope, REPEATED, repeated, time.time()))
+    return repeated
+
+
+def remember_command(db, scope, sid, command):
+    """Keep a hash of the shape of a long command this session ran, whether or not repeated-commands
+    is on, so an offer can rest on the repeats. Returns the hash and the number of sessions here that
+    ran the shape within REPEAT_WINDOW, or None for a command that is not long."""
+    if not sid or len(command) < LONG_COMMAND or not COMPOUND.search(command) or SCRIPT_RUN.match(command):
+        return None
+    shape = hashlib.sha256(command_shape(command).encode()).hexdigest()[:16]
+    now = time.time()
+    db.execute("DELETE FROM catalog_commands WHERE instant<?", (now - REPEAT_WINDOW,))
+    db.execute("""INSERT INTO catalog_commands(project,shape,session,instant) VALUES(?,?,?,?)
+                  ON CONFLICT(project,shape,session) DO UPDATE SET instant=excluded.instant""", (scope, shape, sid, now))
+    sessions, = db.execute("SELECT count(*) FROM catalog_commands WHERE project=? AND shape=?",
+                           (scope, shape)).fetchone()
+    count_repeats(db, scope, store=True)
+    return shape, sessions
+
+
+def command_hint(db, scope, sid, shape, sessions):
+    """repeated-commands: once a session, tell Claude that the long command it just ran was typed out in
+    REPEAT_SESSIONS or more sessions here. A hint after one given in an earlier session records
+    "returned": the command was typed out again instead of run as a script."""
+    if sessions < REPEAT_SESSIONS:
+        return None
+    row = db.execute("SELECT hinted FROM catalog_commands WHERE project=? AND shape=? AND session=?",
+                     (scope, shape, sid)).fetchone()
+    if not row or row[0]:
+        return None
+    earlier = db.execute("SELECT 1 FROM catalog_commands WHERE project=? AND shape=? AND session<>? AND hinted=1",
+                         (scope, shape, sid)).fetchone()
+    db.execute("UPDATE catalog_commands SET hinted=1 WHERE project=? AND shape=? AND session=?", (scope, shape, sid))
+    record(db, scope, REPEATED, "returned" if earlier else "shown")
+    return f"This long command has now been typed out in {sessions} sessions in this project. {REPEAT_INSTRUCTION}"
+
+
 def operational_signals(db, scope, event):
     """Count what this hook event shows about the work here, so an offer can say what it rests on."""
     name = event.get("hook_event_name")
@@ -696,6 +788,15 @@ def dispatch(db, event, skip=()):
             target = (Path(event["cwd"]) / path).resolve()
             scope = scope_for(db, next(p for p in target.parents if p.is_dir()))
     quietly(operational_signals, db, scope, event)
+    repeat = None
+    if name == "PostToolUse" and tool == "Bash":
+        # Counted in every project, piece on or not: a registry busy with file-history's copy costs this
+        # count, never a wait of the connection's 10 seconds after each long command.
+        db.execute("PRAGMA busy_timeout = 200")
+        try:
+            repeat = quietly(remember_command, db, scope, sid, (event.get("tool_input") or {}).get("command") or "")
+        finally:
+            db.execute("PRAGMA busy_timeout = 10000")
     enabled = {r[0] for r in db.execute("SELECT piece FROM catalog_choices WHERE project=? AND enabled=1", (scope,))}
     active = [p for p in sorted(enabled) if p in ENTRIES and p not in skip]
     if name == "PreToolUse":
@@ -753,6 +854,10 @@ def dispatch(db, event, skip=()):
                 hints.append(hint)
         if name == "PostToolUse" and piece == "spreadsheet-check":
             hint = quietly(sheet_check, db, scope, sid, event)
+            if hint:
+                hints.append(hint)
+        if piece == REPEATED and repeat:
+            hint = quietly(command_hint, db, scope, sid, *repeat)
             if hint:
                 hints.append(hint)
         if name == "UserPromptSubmit":
