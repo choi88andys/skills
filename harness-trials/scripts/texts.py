@@ -34,6 +34,10 @@ NAMES_KO = {
     "unbacked-claims": "근거 없는 답 기록",
     "subagent-questions": "도우미 질문 돌려받기",
     "subagent-readonly": "도우미 읽기 전용",
+    "about-me": "하는 일 알려 두기",
+    "restate-goal": "이해한 내용 먼저 말하기",
+    "samples-first": "몇 건 먼저 해 보기",
+    "brief-first": "쓰기 전에 먼저 묻기",
 }
 PLAIN_KO = {
     "file-history": "메시지를 보낼 때마다 이 폴더에서 바뀐 파일을 이 컴퓨터에 보관해요. "
@@ -62,6 +66,14 @@ PLAIN_KO = {
                           "Claude Code에서만 돼요.",
     "subagent-readonly": "도우미는 저장, 게시, 전송을 하지 못하고, Claude가 결과를 읽은 뒤에 직접 해요. "
                          "Claude Code에서만 돼요.",
+    "about-me": "어떤 일을 하는지, 어떤 프로그램과 단위를 쓰는지 Claude가 짧게 물어요. "
+                "답은 모든 대화에서 읽는 파일에 적어 둬요. 다음부터는 다시 말하지 않아도 거기에 맞춰 답해요.",
+    "restate-goal": "짧은 요청을 받으면 Claude가 목표와 끝난 모습, 그대로 둘 것을 한 줄로 먼저 말해요. "
+                    "그리고 기다리지 않고 바로 시작해요.",
+    "samples-first": "여러 파일이나 row를 한꺼번에 바꿀 때 Claude가 2~3건을 먼저 바꿔 확인해요. "
+                     "결과를 보여 드린 뒤 나머지를 계속해요. 이상하면 거기서 멈춰요.",
+    "brief-first": "참고 파일 없이 기획서나 PRD를 써 달라고 하면 Claude가 먼저 객관식 질문을 몇 개 해요. "
+                   "답은 BRIEF.md에 모아 둬요. 그다음 새 대화에서 그 파일을 보고 써요.",
 }
 TERMS = {
     "en": " Claude uses it in about four of five sessions to compare, and turns it off by itself after "
@@ -104,6 +116,14 @@ SEEN = {
     "spreadsheets": ("Excel or CSV work came up here {n} times.", "이 폴더에서 엑셀이나 CSV 작업이 {n}번 있었어요."),
     "reasks": ("Recent conversations had {n} requests for another explanation.",
                "최근 대화에서 다시 설명해 달라는 요청이 {n}번 있었어요."),
+    "corrections": ("Short edit requests or corrections such as \"no, that's not it\" came up here {n} times.",
+                    "이 폴더에서 짧은 수정 요청이나 '아니 그게 아니라' 같은 정정이 {n}번 있었어요."),
+    "bulk": ("Changes to many files or rows at once came up here {n} times.",
+             "이 폴더에서 여러 파일이나 row를 한꺼번에 바꾸는 일이 {n}번 있었어요."),
+    "drafting": ("You asked for a plan or PRD without a reference file {n} times.",
+                 "참고 파일 없이 기획서나 PRD를 써 달라는 요청이 {n}번 있었어요."),
+    "dev-terms": ("Claude's replies here used developer terms {n} times, such as {examples}.",
+                  "이 폴더에서 Claude의 답에 개발 용어가 {n}번 나왔어요(예: {examples})."),
 }
 FACTS = {
     "spreadsheets": ("This folder holds Excel or CSV files.", "이 폴더에 엑셀이나 CSV 파일이 있어요."),
@@ -111,6 +131,8 @@ FACTS = {
     "nogit": ("This folder has no version history such as Git.", "이 폴더에는 Git 같은 버전 기록이 없어요."),
     "instructions": ("This folder has an instruction file (CLAUDE.md or AGENTS.md).",
                      "이 폴더에 지시 파일(CLAUDE.md나 AGENTS.md)이 있어요."),
+    "about-me": ("No note about your work has been saved with this feature yet.", "아직 이 기능으로 적어 둔 내용이 없어요."),
+    "non-developer": ("You said you do not write code.", "코드를 쓰지 않는다고 하셨어요."),
 }
 RULE_SEEN = ("{n} places in the instruction files do not follow it.", "지시 파일에서 이 규칙에 맞지 않는 곳이 {n}곳 있어요.")
 LANGUAGE_NAMES = {"ko": ("Korean", "한국어"), "ja": ("Japanese", "일본어"), "zh": ("Chinese", "중국어")}
@@ -131,6 +153,16 @@ REASONS = {
                            "three brought the question back with it (this plugin's test).",
                            "값이 서로 다른 과제를 줬을 때, 이 문장이 없으면 도우미 3번 중 2번이 값을 짐작했어요. "
                            "문장을 넣으니 3번 모두 질문을 가져왔어요(이 플러그인의 테스트)."),
+    "about-me": ("Anthropic's designers told Claude they had little coding experience and needed detailed "
+                 "explanations, and say its answers got much better (Anthropic).",
+                 "Anthropic의 디자이너들은 코딩 경험이 적다고 Claude에게 적어 두자 답이 훨씬 좋아졌다고 해요(Anthropic)."),
+    "restate-goal": ("Saying what done looks like up front usually saves a round of corrections (Claude Code docs).",
+                     "끝난 모습을 먼저 말해 두면 고쳐 달라는 말이 보통 한 번 줄어요(Claude Code 문서)."),
+    "samples-first": ("For a large change, try it on a few files first, fix what goes wrong, then run the rest "
+                      "(Claude Code docs).",
+                      "많이 바꿀 때는 몇 개에 먼저 해 보고 고친 뒤에 나머지를 하라고 해요(Claude Code 문서)."),
+    "brief-first": ("Have it challenge your assumptions and make a fuzzy idea concrete before it writes (OpenAI docs).",
+                    "쓰기 전에 가정을 따져 묻고, 막연한 생각을 구체적으로 만들라고 해요(OpenAI 문서)."),
 }
 
 
@@ -215,8 +247,9 @@ def reply_kind(prompt):
     return None
 
 
-def observation(signal, count, lang, typed=None, rule=False):
-    """What was seen that the offer rests on, in one sentence, or "" when nothing was."""
+def observation(signal, count, lang, typed=None, rule=False, examples=()):
+    """What was seen that the offer rests on, in one sentence, or "" when nothing was. `examples` names
+    what was counted, where the sentence lists some."""
     i = 1 if lang == "ko" else 0
     if rule:
         return RULE_SEEN[i].format(n=count) if count else ""
@@ -225,7 +258,7 @@ def observation(signal, count, lang, typed=None, rule=False):
             return (f"You write in {LANGUAGE_NAMES[typed][0]}.", f"{LANGUAGE_NAMES[typed][1]}로 쓰고 계세요.")[i]
         return ("This computer's language is Korean.", "이 컴퓨터의 언어가 한국어예요.")[i]
     if count and signal in SEEN:
-        return SEEN[signal][i].format(n=count)
+        return SEEN[signal][i].format(n=count, examples=", ".join(examples))
     return FACTS[signal][i] if signal in FACTS else ""
 
 
@@ -235,16 +268,19 @@ def reason(piece, lang):
 
 
 def offer(entry, lang, trial, evidence="", step=0):
-    """An offer: what changes for the person, what it rests on, and the three answers to it."""
+    """An offer: what changes for the person, what it rests on, and the three answers to it. A piece
+    asked once for the computer says so instead of naming the folder."""
     if lang == "ko" and entry.id in PLAIN_KO:
         terms = TERMS["ko"] if trial else ""
         why = f"\n근거: {evidence}" if evidence else ""
-        return (f"이 폴더에서 '{NAMES_KO[entry.id]}' 기능을 켤까요? {PLAIN_KO[entry.id]}{terms}{why}\n"
+        where = "이 컴퓨터에서" if entry.everywhere else "이 폴더에서"
+        return (f"{where} '{NAMES_KO[entry.id]}' 기능을 켤까요? {PLAIN_KO[entry.id]}{terms}{why}\n"
                 f"'네'라고 하면 켜요. '나중에'라고 하면 {WAITS['ko'][step]} 뒤에 다시 물어볼게요. "
                 "다시 묻지 않으려면 '다시 묻지 마'라고 답해 주세요.")
     description = entry.plain or (entry.instruction if entry.kind == "check" else entry.check)
     why = f"\nWhy: {evidence}" if evidence else ""
-    return (f"Turn on {entry.id} in this project? {description}{TERMS['en'] if trial else ''}{why}\n"
+    where = "on this computer" if entry.everywhere else "in this project"
+    return (f"Turn on {entry.id} {where}? {description}{TERMS['en'] if trial else ''}{why}\n"
             f"Reply yes to turn it on, later to be asked again in {WAITS['en'][step]}, or never to stop asking.")
 
 
