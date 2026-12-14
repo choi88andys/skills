@@ -118,7 +118,7 @@ class CatalogTest(unittest.TestCase):
 
     def test_codex_never_runs_them(self):
         seen = []
-        with patch.object(catalog, "dispatch", side_effect=lambda db, e, skip=(): seen.append(skip)):
+        with patch.object(catalog, "dispatch", side_effect=lambda db, e, skip=(), agent="claude": seen.append(skip)):
             app.codex_catalog(self.db, dict(session_id="s", hook_event_name="PreToolUse", cwd=str(self.repo),
                                             **bash("git push")))
         self.assertTrue(set(catalog.CLAUDE_ONLY) <= set(seen[0]))

@@ -15,8 +15,10 @@ import about
 import basic_rules
 import claims
 import environment
+import habits
 import history
 import metrics
+import notify
 import outbound
 import protection
 import sheets
@@ -103,11 +105,7 @@ NON_DEVELOPER = "non-developer" # the person told about-me they do not write cod
 SHORT_REQUEST = 200
 SHORT_EDIT = 60
 BULK_FILES = 10
-CORRECTION = re.compile(
-    r"^\W*(?:아니(?:요|오)?[\s,.!~]+\S|아뇨[\s,.!~]+\S|그게\s*아니|그거\s*말고|그\s*말이\s*아니|내\s*말은|"
-    r"잘못\s*(?:이해|알아|했|고쳤|바꿨)|틀렸|no[\s,.!]+(?:i\s+(?:meant|said|asked)|that)|"
-    r"that'?s\s+not\s+(?:what|it|right)|not\s+what\s+i\s+(?:meant|asked|wanted)|you\s+misunderstood)",
-    re.IGNORECASE)
+CORRECTION = habits.CORRECTION
 # A file named in a prompt: "@path", or a name with an extension, which a Korean particle may follow ("BRIEF.md로").
 FILE_REF = re.compile(r"@\S+|[\w가-힣()\[\]-]+\.(?:xlsx|xlsm|xls|csv|tsv|docx?|pptx?|pdf|hwpx?|md|txt|json|py)"
                       r"(?![A-Za-z0-9])", re.IGNORECASE)
@@ -161,7 +159,51 @@ BRIEF_INSTRUCTION = (
     "assumption that looks shaky. Then write BRIEF.md in this folder with the answers and the open questions, show "
     "it, and suggest starting a new conversation (/clear in Claude Code, /new in Codex) and asking for the draft "
     "from BRIEF.md.")
+# Habits for starting and carrying on a conversation (the owner's review of basic pieces, section B, 2026-12-14).
+LOOSE_FOLDER = "loose-folder"            # the session started in the home folder, the Desktop, Downloads or a drive's top
+REPEAT_CORRECTIONS = "repeat-corrections" # two corrections in a row in one conversation
+LONG_SESSIONS = "long-sessions"          # a conversation reached LONG_SESSION messages
+SLOW_REPLIES = "slow-replies"            # the next message came more than SLOW_REPLY seconds after Claude finished
+PERIOD_STEPS = "period-steps"            # a multi-step request naming a period, once per conversation
+REPEATED_RULES = "repeated-rules"        # standing instructions typed in RULE_SESSIONS or more conversations
+LONG_SESSION = 20
+SLOW_REPLY = 180
+ROUTINE_SESSIONS = 3
+RULE_SESSIONS = 3
+GRADUATED = 3   # fresh-start stops once the person started this many new conversations themselves
+FRESH_EXAMPLE = (
+    "The user has corrected you twice in a row. Before you try again, ask for one concrete wrong item (a row, a cell "
+    "or a sentence) and the value they expect, unless this message already gives one.")
+FRESH_RESTART = (
+    "The user has corrected you three or more times in a row, so this conversation now holds failed attempts you keep "
+    "re-reading. Write one better request that folds in what you learned, show it, and suggest starting a new "
+    "conversation with it: in Claude Code, /clear followed by a short name; in Codex, /new. Say that this "
+    "conversation is kept and /resume opens it again.")
+FRESH_LONG = (
+    "This conversation is long ({n} messages). If this request starts work unrelated to what came before, first "
+    "suggest in one sentence a new conversation for it (in Claude Code, /clear followed by a short name; in Codex, "
+    "/new; this one is kept and /resume opens it), then do what the user prefers. If it is related, just do it.")
+ROUTINE_SAVE = (
+    "Save the steps of this conversation's work as a routine: write routines/NAME.md in this folder in the user's "
+    "language, with the inputs that change each time (such as the period or the client) at the top and numbered steps "
+    "below, each with what to check. Pick a short NAME with the user, and tell them to call it next time with "
+    "\"NAME 루틴 해 줘\" (or \"run the NAME routine\").")
+ROUTINE_RUN = (
+    "The user is calling a saved routine. Routines in this folder: {names}. Read the matching routines/NAME.md, ask for "
+    "any input it lists that this message does not give, then follow the steps in order and say which step you are on.")
+STANDING_HINT = (
+    "The user has given the instruction in this message in {n} conversations here. If it is a rule that gives a wrong "
+    "result when missed once (units, formats, rounding), suggest adding one line for it to this folder's instruction "
+    "file (CLAUDE.md in Claude Code, AGENTS.md in Codex), and add it when they agree. A fact about one case belongs in "
+    "memory, not in the instruction file.")
 NEW_PIECES = (
+    # First: where a session starts decides what every other piece sees, file-history's copy included.
+    Entry("work-folder", "hook", "context", "setting", LOOSE_FOLDER,
+          "Once for this computer: at a session start in the home folder, the Desktop, Downloads or the top of a "
+          "drive, show one line, at most once a day, suggesting a folder for the job.", "",
+          plain="When a conversation starts in your home folder or on the Desktop, you get one line suggesting a "
+                "folder for the job. Started there, Claude stops asking whether to trust the folder.",
+          everywhere=True),
     Entry("file-history", "hook", "safety", "safety", "nogit",
           "Before each prompt, copy the files of a folder without Git that changed since their last copy, "
           "and copy a file before an edit tool changes it. Restore one version or undo the last prompts; "
@@ -215,6 +257,27 @@ BASICS = (
           "first and write BRIEF.md.", BRIEF_INSTRUCTION,
           plain="When you ask for a plan or PRD without a reference file, Claude first asks a few multiple-choice "
                 "questions, writes the answers into BRIEF.md and drafts from it in a new conversation."),
+    Entry("fresh-start", "rule", "context", "setting", LONG_SESSIONS,
+          "After two corrections in a row, tell Claude to ask for one concrete wrong item, and after a third to write a "
+          "better request and suggest a new conversation; past 20 messages, to suggest one for unrelated work. Stops "
+          "once the person started three new conversations themselves.", "",
+          plain="When a correction keeps missing, or a long conversation turns to other work, Claude suggests a new "
+                "conversation and says /resume opens the old one.", also=(REPEAT_CORRECTIONS,)),
+    Entry("wait-alerts", "hook", "context", "setting", SLOW_REPLIES,
+          "Once for this computer: a desktop notification when Claude asks for permission and when it finishes a "
+          "turn, silent while background work is still running; Codex's own notice for approval requests.", "",
+          plain="You get a notification on your computer when Claude asks for permission or finishes, so you can work "
+                "in another program meanwhile.", everywhere=True),
+    Entry("routines", "skill", "workflow", "setting", PERIOD_STEPS,
+          "When asked, save the conversation's steps as routines/NAME.md with the changing inputs on top; when a "
+          "routine is called by name, follow it and ask for missing inputs.", "",
+          plain="Say \"save this as a routine\" and Claude writes the steps of the job to a file; next month, call it by "
+                "name and Claude does them in the same order."),
+    Entry("standing-rules", "hook", "context", "setting", REPEATED_RULES,
+          "Keep a hash of each standing instruction's shape per conversation, never the text; when one typed in three "
+          "or more conversations here comes again, tell Claude to suggest a line for the folder's instruction file.", "",
+          plain="When you give the same instruction in several conversations, Claude suggests writing it once into the "
+                "folder's instruction file, so you need not say it again."),
 )
 ANSWER = Entry("answer-first", "rule", "communication", "reasks", "reasks",
                "Count sessions with a request for another explanation.",
@@ -275,7 +338,8 @@ PIECES = (
 CLAUDE_ONLY = ("subagent-questions", "subagent-readonly")
 EVERYWHERE = frozenset(entry.id for entry in PIECES if entry.everywhere)
 # Pieces whose catalog list row shows what they recorded: how often their instruction went to Claude.
-RECORDED = (REPEATED, ABOUT_ME, "restate-goal", "samples-first", "brief-first")
+RECORDED = (REPEATED, ABOUT_ME, "restate-goal", "samples-first", "brief-first", "work-folder", "fresh-start",
+            "wait-alerts", "routines", "standing-rules")
 # Pieces with an observe mode (record only, the default) and a block mode the user turns on.
 MODAL = ("unbacked-claims",)
 BASIC = tuple(Entry(key, "check", "basic rules", "computed", key,
@@ -309,6 +373,10 @@ CREATE TABLE IF NOT EXISTS catalog_commands (
 -- How often each developer term came up in Claude's replies here: the examples about-me's offer names.
 CREATE TABLE IF NOT EXISTS catalog_terms (
     project TEXT, term TEXT, count INTEGER NOT NULL, PRIMARY KEY(project,term));
+-- A hash of a standing instruction's shape per conversation that gave it, never the words: standing-rules' evidence.
+CREATE TABLE IF NOT EXISTS catalog_rules (
+    project TEXT, shape TEXT, session TEXT, instant REAL NOT NULL, hinted INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(project,shape,session));
 """ + "".join(f"""
 UPDATE OR IGNORE catalog_choices SET piece='{new}' WHERE piece='{old}';
 DELETE FROM catalog_choices WHERE piece='{old}';
@@ -465,10 +533,19 @@ def configure(db, scope, piece, enabled):
     if enabled and piece in basic_rules.RULES:
         db.execute("DELETE FROM catalog_checks WHERE project=? AND piece=?", (scope, piece))
         checks(db, scope, [piece])
+    if enabled and piece == "wait-alerts":
+        # Codex shows approval requests to no hook, so its own notice covers them.
+        quietly(notify.codex_approvals)
+
+
+def on_anywhere(db, piece):
+    """Whether a piece asked once for the computer is on in any folder."""
+    return bool(db.execute("SELECT 1 FROM catalog_choices WHERE piece=? AND enabled=1 LIMIT 1", (piece,)).fetchone())
 
 
 def signals(db, scope):
     count_repeats(db, scope, store=True)   # commands that left the 30-day window no longer count
+    count_rules(db, scope, store=True)
     latest = db.execute("SELECT report FROM snapshots ORDER BY day DESC LIMIT 1").fetchone()
     result = {"install"}
     result.update(r[0] for r in db.execute("SELECT signal FROM catalog_signals WHERE project=?", (scope,)))
@@ -483,6 +560,8 @@ def signals(db, scope):
         result.add("instructions")
     if not about.written():
         result.add(ABOUT_ME)
+    if habits.loose_folder(scope, Path.home()):
+        result.add(LOOSE_FOLDER)
     if db.execute("SELECT 1 FROM metadata WHERE key=?", (NON_DEVELOPER,)).fetchone():
         result.add(NON_DEVELOPER)
     if latest:
@@ -502,8 +581,31 @@ def offer(db, scope, session, agent="claude"):
     if not db.execute("SELECT 1 FROM metadata WHERE key='welcomed'").fetchone():
         db.execute("INSERT INTO metadata VALUES('welcomed', ?)", (time.time(),))
         greeting = texts.welcome(lang, agent)
-    text = "\n\n".join(filter(None, (greeting, _offer(db, scope, session, lang, agent))))
+    text = "\n\n".join(filter(None, (greeting, folder_line(db, scope, lang, agent),
+                                      _offer(db, scope, session, lang, agent))))
     return {"systemMessage": text} if text else None
+
+
+def folder_line(db, scope, lang, agent):
+    """work-folder: one line at a session start outside a work folder, at most once a day. Someone who
+    starts in work folders never sees it."""
+    today = time.time() // DAY
+    if not (on_anywhere(db, "work-folder") and habits.loose_folder(scope, Path.home())):
+        return None
+    shown = db.execute("SELECT value FROM metadata WHERE key='work-folder-day'").fetchone()
+    if shown and shown[0] == today:
+        return None
+    db.execute("INSERT OR REPLACE INTO metadata VALUES('work-folder-day', ?)", (today,))
+    record(db, scope, "work-folder", "shown")
+    return texts.work_folder(lang, agent)
+
+
+def session_started(db, event):
+    """Count a new conversation the person started themselves (/clear): fresh-start's sign that they
+    know when to start one, so it stops suggesting it."""
+    if event.get("source") == "clear":
+        db.execute("""INSERT INTO metadata VALUES('fresh-starts', 1) ON CONFLICT(key)
+                      DO UPDATE SET value=value+1""")
 
 
 def observed(db, scope, signal):
@@ -570,6 +672,8 @@ def eligible(db, scope, matches, agent):
                (scope, now - LATER[0]))
     chosen = {r[0] for r in db.execute("""SELECT piece FROM catalog_choices WHERE project=?
                   UNION SELECT piece FROM catalog_offers WHERE project=? AND session IS NOT NULL""", (scope, scope))}
+    # A piece asked once for the computer is chosen for every folder once it is on in one.
+    chosen |= EVERYWHERE.intersection(r[0] for r in db.execute("SELECT DISTINCT piece FROM catalog_choices WHERE enabled=1"))
     held = {r[0] for r in db.execute("SELECT piece FROM catalog_asks WHERE project=? AND (never=1 OR until>?)",
                                       (scope, now))}
     held |= EVERYWHERE.intersection(r[0] for r in db.execute(
@@ -720,6 +824,8 @@ def _acknowledged(message, what, then=()):
 def assigned(db, scope, entry, session):
     row = db.execute("SELECT trial FROM catalog_choices WHERE project=? AND piece=? AND enabled=1",
                      (scope, entry.id)).fetchone()
+    if not row and entry.everywhere:   # on for the computer, from whichever folder it was turned on in
+        row = db.execute("SELECT trial FROM catalog_choices WHERE piece=? AND enabled=1 LIMIT 1", (entry.id,)).fetchone()
     if not row:
         return False
     if not entry.trial:
@@ -836,11 +942,14 @@ def operational_signals(db, scope, event):
             db.execute("PRAGMA busy_timeout = 10000")
 
 
-def bump(db, scope, signal, count=1):
-    """Count `count` more sightings of a signal here."""
-    db.execute("INSERT OR IGNORE INTO catalog_signals VALUES(?,?)", (scope, signal))
+def bump(db, scope, signal, count=1, at_least=1):
+    """Count `count` more sightings of a signal here; it makes a piece worth offering once seen
+    `at_least` times."""
     db.execute("""INSERT INTO catalog_evidence VALUES(?,?,?,?) ON CONFLICT(project,signal)
                   DO UPDATE SET count=count+excluded.count, last=excluded.last""", (scope, signal, count, time.time()))
+    total, = db.execute("SELECT count FROM catalog_evidence WHERE project=? AND signal=?", (scope, signal)).fetchone()
+    if total >= at_least:
+        db.execute("INSERT OR IGNORE INTO catalog_signals VALUES(?,?)", (scope, signal))
 
 
 def correction(prompt):
@@ -879,7 +988,8 @@ def calls_for(piece, prompt):
         return True
     cue = {"commit-review": lambda: workflows.COMMIT.search(prompt), "investigation": lambda: workflows.BUG.search(prompt),
            "restate-goal": lambda: short_request(prompt), "samples-first": lambda: bulk_request(prompt),
-           "brief-first": lambda: draft_request(prompt), ABOUT_ME: lambda: ABOUT_ME_ASK.search(prompt)}.get(piece)
+           "brief-first": lambda: draft_request(prompt), ABOUT_ME: lambda: ABOUT_ME_ASK.search(prompt),
+           "routines": lambda: habits.SAVE_ROUTINE.search(prompt) or habits.RUN_ROUTINE.search(prompt)}.get(piece)
     return bool(cue and cue())
 
 
@@ -909,6 +1019,108 @@ def count_terms(db, scope, message):
 def term_examples(db, scope, limit=3):
     return [r[0] for r in db.execute("SELECT term FROM catalog_terms WHERE project=? ORDER BY count DESC, term LIMIT ?",
                                      (scope, limit))]
+
+
+def track_session(db, scope, sid, event):
+    """One conversation's habits, counted in every project, piece on or not: its messages, the
+    corrections in a row, how long the person took to answer after Claude finished, and whether a
+    multi-step request named a period. Returns the state after this event."""
+    state = workflows.get(db, scope, sid, "habits") or {}
+    now = time.time()
+    if event.get("hook_event_name") == "Stop":
+        state["stopped"] = now
+        workflows.put(db, scope, sid, "habits", state)
+        return state
+    prompt = event.get("prompt") or ""
+    if texts.reply_kind(prompt.strip()):
+        return None   # an answer to an offer is not part of the work
+    stopped = state.pop("stopped", None)
+    if stopped and now - stopped > SLOW_REPLY:
+        bump(db, scope, SLOW_REPLIES)
+    state["prompts"] = state.get("prompts", 0) + 1
+    state["row"] = state.get("row", 0) + 1 if habits.is_correction(prompt) else 0
+    if state["row"] == 2:
+        bump(db, scope, REPEAT_CORRECTIONS)
+    if state["prompts"] == LONG_SESSION:
+        bump(db, scope, LONG_SESSIONS)
+    if not state.get("period") and habits.period_steps(prompt):
+        state["period"] = True
+        bump(db, scope, PERIOD_STEPS, at_least=ROUTINE_SESSIONS)
+    workflows.put(db, scope, sid, "habits", state)
+    return state
+
+
+def fresh_hint(db, state, prompt):
+    """fresh-start's instruction for this message, or None once the person starts new conversations
+    themselves (GRADUATED /clear starts)."""
+    done = db.execute("SELECT value FROM metadata WHERE key='fresh-starts'").fetchone()
+    if done and done[0] >= GRADUATED:
+        return None
+    if state.get("row", 0) >= 3:
+        return FRESH_RESTART
+    if state.get("row") == 2:
+        return FRESH_EXAMPLE
+    if state.get("prompts", 0) > LONG_SESSION and REQUEST.search(prompt.strip()):
+        return FRESH_LONG.format(n=state["prompts"])
+    return None
+
+
+def remember_rule(db, scope, sid, prompt):
+    """standing-rules' evidence: a hash of the standing instruction in this prompt per conversation,
+    never the words. Returns the hash and how many conversations here gave it within REPEAT_WINDOW, or
+    None for a prompt without one."""
+    shape = habits.rule_shape(prompt)
+    if not sid or not shape:
+        return None
+    now = time.time()
+    db.execute("DELETE FROM catalog_rules WHERE instant<?", (now - REPEAT_WINDOW,))
+    db.execute("""INSERT INTO catalog_rules(project,shape,session,instant) VALUES(?,?,?,?)
+                  ON CONFLICT(project,shape,session) DO UPDATE SET instant=excluded.instant""", (scope, shape, sid, now))
+    sessions, = db.execute("SELECT count(*) FROM catalog_rules WHERE project=? AND shape=?", (scope, shape)).fetchone()
+    count_rules(db, scope, store=True)
+    return shape, sessions
+
+
+def count_rules(db, scope, store=False):
+    """How many standing instructions were given in RULE_SESSIONS or more conversations here within
+    REPEAT_WINDOW; `store` keeps it as this project's signal and count."""
+    repeated, = db.execute("""SELECT count(*) FROM (SELECT shape FROM catalog_rules WHERE project=? AND instant>=?
+                              GROUP BY shape HAVING count(*)>=?)""",
+                           (scope, time.time() - REPEAT_WINDOW, RULE_SESSIONS)).fetchone()
+    if store:
+        db.execute("DELETE FROM catalog_signals WHERE project=? AND signal=?", (scope, REPEATED_RULES))
+        db.execute("DELETE FROM catalog_evidence WHERE project=? AND signal=?", (scope, REPEATED_RULES))
+        if repeated:
+            db.execute("INSERT INTO catalog_signals VALUES(?,?)", (scope, REPEATED_RULES))
+            db.execute("INSERT INTO catalog_evidence VALUES(?,?,?,?)", (scope, REPEATED_RULES, repeated, time.time()))
+    return repeated
+
+
+def rule_hint(db, scope, sid, shape, sessions):
+    """standing-rules: once a conversation, when its instruction was given in RULE_SESSIONS or more
+    conversations here."""
+    if sessions < RULE_SESSIONS:
+        return None
+    if db.execute("SELECT hinted FROM catalog_rules WHERE project=? AND shape=? AND session=?",
+                  (scope, shape, sid)).fetchone()[0]:
+        return None
+    db.execute("UPDATE catalog_rules SET hinted=1 WHERE project=? AND shape=? AND session=?", (scope, shape, sid))
+    record(db, scope, "standing-rules", "shown")
+    return STANDING_HINT.format(n=sessions)
+
+
+def routine_hint(scope, prompt):
+    """routines: save the steps when asked; when a routine is called, the routines this folder has."""
+    if habits.SAVE_ROUTINE.search(prompt):
+        return ROUTINE_SAVE
+    names = habits.routine_names(scope)
+    return ROUTINE_RUN.format(names=", ".join(names) or "none yet")
+
+
+def alert(db, moment, agent="claude"):
+    """wait-alerts: tell the person on their screen that Claude waits for them."""
+    lang = texts.language(db)
+    notify.send(texts.agent_name(agent), texts.alert(moment, lang), sound=moment != "paused")
 
 
 def count_turn_edits(db, scope, sid, event):
@@ -1049,7 +1261,7 @@ def references_at_stop(db, scope, sid, name):
             ". Fix the reference or restore its file before finishing.")
 
 
-def dispatch(db, event, skip=()):
+def dispatch(db, event, skip=(), agent="claude"):
     """The enabled pieces' answer to one hook event. `skip` names pieces an agent cannot run.
     A protection's denial is decided before any side effect, and a failing side effect never costs
     a denial or another piece's hint."""
@@ -1074,9 +1286,11 @@ def dispatch(db, event, skip=()):
         quietly(operational_signals, db, scope, event)
         if name == "UserPromptSubmit" or (name == "PostToolUse" and tool in protection.EDIT_TOOLS):
             quietly(count_turn_edits, db, scope, sid, event)
+        habit = quietly(track_session, db, scope, sid, event) if name in ("UserPromptSubmit", "Stop") else None
     finally:
         if quick:
             db.execute("PRAGMA busy_timeout = 10000")
+    rule = quietly(remember_rule, db, scope, sid, event.get("prompt") or "") if name == "UserPromptSubmit" else None
     repeat = None
     if name == "PostToolUse" and tool == "Bash":
         # Counted in every project, piece on or not: a registry busy with file-history's copy costs this
@@ -1087,6 +1301,9 @@ def dispatch(db, event, skip=()):
         finally:
             db.execute("PRAGMA busy_timeout = 10000")
     enabled = {r[0] for r in db.execute("SELECT piece FROM catalog_choices WHERE project=? AND enabled=1", (scope,))}
+    # A piece asked once for the computer is on in every folder once it is on in one.
+    enabled |= EVERYWHERE.intersection(r[0] for r in db.execute(
+        "SELECT DISTINCT piece FROM catalog_choices WHERE enabled=1"))
     active = [p for p in sorted(enabled) if p in ENTRIES and p not in skip]
     if name == "PreToolUse":
         return _before_tool(db, scope, sid, event, active)
@@ -1176,11 +1393,24 @@ def dispatch(db, event, skip=()):
                     record(db, scope, piece, "shown")
             if piece == "reply-language" and texts.written(prompt) in LANGUAGES:
                 hints.append(language_hint(texts.written(prompt)))
+            if piece == "fresh-start" and habit:
+                hint = fresh_hint(db, habit, prompt)
+                if hint:
+                    hints.append(hint)
+                    record(db, scope, piece, "shown")
+                continue
+            if piece == "standing-rules" and rule:
+                hint = quietly(rule_hint, db, scope, sid, *rule)
+                if hint:
+                    hints.append(hint)
+                continue
             if calls_for(piece, prompt) and assigned(db, scope, entry, sid):
                 if piece == "commit-review":
                     hint = workflows.commit_review(scope)
                 elif piece == ABOUT_ME:
                     hint = about.interview(about_me_command(scope))
+                elif piece == "routines":
+                    hint = routine_hint(scope, prompt)
                 else:
                     hint = entry.instruction
                 hints.append(hint)
@@ -1191,6 +1421,9 @@ def dispatch(db, event, skip=()):
             if result["matches"]:
                 hints.append(f"{key}: {result['matches']} candidate locations. {ENTRIES[key].instruction}")
                 record(db, scope, key, "shown")
+    if name == "Stop" and "wait-alerts" not in skip and on_anywhere(db, "wait-alerts"):
+        # Reached only when no piece kept the turn going: Claude is waiting for the person now.
+        quietly(alert, db, "paused" if event.get("background_tasks") else "finished", agent)
     if hints:
         return {"hookSpecificOutput": {"hookEventName": name, "additionalContext": "\n".join(hints)}}
 
