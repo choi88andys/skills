@@ -1,6 +1,8 @@
 import argparse
+import atexit
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,6 +16,15 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 # The words people read follow their language; the tests read English unless a test asks otherwise.
 os.environ["HARNESS_TRIALS_LANGUAGE"] = "en"
+# No test reads this computer's own agent folders. The tests run as a person whose about-me note is
+# saved already, so it is not offered first; a test of about-me points these at fresh folders.
+HOME = Path(tempfile.mkdtemp(prefix="harness-trials-tests-"))
+atexit.register(shutil.rmtree, HOME, ignore_errors=True)
+(HOME / "claude").mkdir()
+(HOME / "claude" / "CLAUDE.md").write_text(
+    "<!-- harness-trials:about-me -->\n## About me\n- tests\n<!-- /harness-trials:about-me -->\n", encoding="utf-8")
+os.environ["CLAUDE_CONFIG_DIR"] = str(HOME / "claude")
+os.environ["CODEX_HOME"] = str(HOME / "codex")
 import app
 import metrics
 import runner

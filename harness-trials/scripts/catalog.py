@@ -7,13 +7,16 @@ import sqlite3
 import subprocess
 import sys
 import time
+from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+import about
 import basic_rules
 import claims
 import environment
 import history
+import metrics
 import outbound
 import protection
 import sheets
@@ -42,6 +45,12 @@ class Entry:
     # What changes for the person using Claude, in words that need no coding background. The
     # offer at a session start shows it, and `catalog list` carries it for the review skill.
     plain: str = ""
+    # More signals that make the piece worth offering, besides `detector`.
+    also: tuple = ()
+    # A count the offer shows when there is one, without it deciding whether the piece is offered.
+    shows: str = ""
+    # Asked once for this computer rather than per folder: what it keeps serves every folder.
+    everywhere: bool = False
 
     @property
     def trial(self):
@@ -83,6 +92,75 @@ REPEAT_INSTRUCTION = (
     "When a long command has been typed out in several sessions, save it as a script file in the project, "
     "with the parts that change as arguments, and run the script from then on instead of typing the command "
     "again. Tell the user in one plain sentence what the script does.")
+# How a request gets handed over (the owner's review of basic pieces, 2026-12-14). What each piece rests
+# on is counted from prompts and replies, never kept as text.
+ABOUT_ME = "about-me"
+CORRECTIONS = "corrections"     # a correction, or a short edit request that names a file
+BULK = "bulk"                   # a request to change many files or rows, or a turn that changed many files
+DRAFTING = "drafting"           # a plan or PRD asked for with no reference file
+DEV_TERMS = "dev-terms"         # developer terms in Claude's replies: about-me's evidence, never its gate
+NON_DEVELOPER = "non-developer" # the person told about-me they do not write code
+SHORT_REQUEST = 200
+SHORT_EDIT = 60
+BULK_FILES = 10
+CORRECTION = re.compile(
+    r"^\W*(?:아니(?:요|오)?[\s,.!~]+\S|아뇨[\s,.!~]+\S|그게\s*아니|그거\s*말고|그\s*말이\s*아니|내\s*말은|"
+    r"잘못\s*(?:이해|알아|했|고쳤|바꿨)|틀렸|no[\s,.!]+(?:i\s+(?:meant|said|asked)|that)|"
+    r"that'?s\s+not\s+(?:what|it|right)|not\s+what\s+i\s+(?:meant|asked|wanted)|you\s+misunderstood)",
+    re.IGNORECASE)
+# A file named in a prompt: "@path", or a name with an extension, which a Korean particle may follow ("BRIEF.md로").
+FILE_REF = re.compile(r"@\S+|[\w가-힣()\[\]-]+\.(?:xlsx|xlsm|xls|csv|tsv|docx?|pptx?|pdf|hwpx?|md|txt|json|py)"
+                      r"(?![A-Za-z0-9])", re.IGNORECASE)
+# A prompt that asks for something: "정리해 줘", "바꿔 주세요", "수정해", "can you ...". A thank-you or a
+# remark is not a request, and restating it would only add noise.
+REQUEST = re.compile(r"줘|주세요|주실래|주시겠|해\s*봐|하자|해라|부탁|해(?:요)?\s*[.!~]*$|"
+                     r"\b(?:please|can you|could you|would you)\b|"
+                     r"^\s*(?:make|fix|change|add|write|update|create|remove|delete|rename|move|convert)\b", re.IGNORECASE)
+EDIT_WORD = re.compile(r"고쳐|수정|바꿔|변경|정리|다듬|업데이트|\b(?:fix|edit|change|update|tidy)\b", re.IGNORECASE)
+_MANY = r"(?:모든|전체|전부|일괄|모두|각각|마다|[가-힣]별(?:로|\s)|파일들|시트들|문서들|\b(?:all|every|each|bulk|batch)\b)"
+_CHANGE = (r"(?:바꿔|바꾸|고쳐|고치|수정|정리|변경|채워|채우|지워|삭제|옮겨|합쳐|나눠|맞춰|입력|추가|반영|적용|넣어|"
+           r"\b(?:rename|change|fix|update|replace|convert|edit|delete|move|merge|split|fill|add)\b)")
+BULK_REQUEST = re.compile(rf"{_MANY}[^\n]*?{_CHANGE}|{_CHANGE}[^\n]*?{_MANY}", re.IGNORECASE)
+_DOCUMENT = (r"(?:기획서|기획안|제안서|PRD|요구\s*사항\s*(?:문서|정의서)|명세서|계획서|"
+             r"\b(?:brief|proposal|spec|one-pager)\b)")
+_WRITE = r"(?:써|쓰자|작성|만들어|초안|\b(?:write|draft|create)\b)"
+DRAFT_REQUEST = re.compile(rf"{_DOCUMENT}[^\n]{{0,30}}?{_WRITE}|{_WRITE}[^\n]{{0,15}}?{_DOCUMENT}", re.IGNORECASE)
+ABOUT_ME_ASK = re.compile(
+    r"(?:나에\s*대(?:해|한)|저에\s*대(?:해|한)|(?:내|제)\s*(?:역할|직업|업무|소개|정보)|\babout\s+me\b|\bmy\s+(?:role|job)\b)"
+    r"[^\n]{0,30}?(?:적어|알려|기록|저장|바꿔|고쳐|수정|업데이트|\b(?:note|save|update|change|write)\b)", re.IGNORECASE)
+# Words a developer's answer uses and a plain one does not. Korean words must not sit inside a longer
+# word (나머지, 블로그, 레포트), so a Hangul letter may not come right before them.
+_TERMS_KO = ("커밋", "브랜치", "머지(?!않)", "푸시", "리포지토리", "레포(?!트)", "디렉터리", "디렉토리", "경로",
+             "스크립트", "터미널", "명령어", "커맨드", "셸", "쉘", "변수", "파라미터", "매개변수", "의존성", "패키지",
+             "라이브러리", "모듈", "설정\\s*파일", "디버그", "디버깅", "빌드", "배포", "서버", "인코딩", "정규식", "파싱",
+             "런타임", "타임스탬프", "데이터프레임", "스키마", "쿼리", "엔드포인트", "로그(?!인)")
+_TERMS_EN = ("commit", "branch", "merge", "pull request", "repository", "repo", "directory", "script", "terminal",
+             "shell", "command line", "CLI", "API", "JSON", "YAML", "regex", "dependency", "dependencies", "package",
+             "library", "module", "environment variable", "config", "debug", "stack trace", "deploy", "localhost",
+             "cache", "Git", "diff", "stdout", "stderr", "encoding", "UTF-8", "pip", "npm", "pandas", "openpyxl",
+             "dataframe", "schema", "endpoint", "runtime", "sudo", "bash", "zsh", "PowerShell", "Python")
+DEV_TERM_PATTERNS = tuple(
+    [(re.sub(r"\(\?!.*?\)", "", word).replace("\\s*", " "), re.compile(rf"(?<![가-힣]){word}")) for word in _TERMS_KO] +
+    [(word.lower(), re.compile(rf"(?<![\w-]){re.escape(word)}(?:s|es)?(?![\w-])", re.IGNORECASE)) for word in _TERMS_EN])
+FENCED = re.compile(r"```.*?```", re.DOTALL)
+RESTATE_INSTRUCTION = (
+    "Before you start on this request, write one line with what you understood: the goal, what finished will look "
+    "like, and what must stay unchanged. If it could be read two ways that lead to different results, say in that "
+    "line which reading you chose. Then start right away; do not wait for an answer.")
+SAMPLES_INSTRUCTION = (
+    "If this request changes many files or rows the same way, do it in two steps. First change 2 or 3 of them and "
+    "check each: only the intended part changed, as intended; what must stay the same did (the row count, the totals "
+    "of columns you did not change); the changed file still reads back without errors. Show the user those samples "
+    "before and after in a short list, then continue with the rest without waiting. If a check fails, stop before the "
+    "rest and say what failed. When you start, tell the user in one line that they can ask you to wait for their look "
+    "after the samples.")
+BRIEF_INSTRUCTION = (
+    "Before drafting this document, gather what it needs. Ask the user 3 to 5 multiple-choice questions in one "
+    "message, each with 2 to 4 options and room for their own answer: who will read it, what it should decide or "
+    "change, what is in and out of scope, the facts it must include, and how long it should be. Point out any "
+    "assumption that looks shaky. Then write BRIEF.md in this folder with the answers and the open questions, show "
+    "it, and suggest starting a new conversation (/clear in Claude Code, /new in Codex) and asking for the draft "
+    "from BRIEF.md.")
 NEW_PIECES = (
     Entry("file-history", "hook", "safety", "safety", "nogit",
           "Before each prompt, copy the files of a folder without Git that changed since their last copy, "
@@ -105,10 +183,38 @@ NEW_PIECES = (
           "With each prompt written in Korean, Japanese or Chinese, tell Claude to reply and to write documents "
           "in that language.", "",
           plain="Claude writes its replies and your documents in the language you write in."),
+    # Before plain-words: its answer about writing code is what offers plain-words in a folder with Git.
+    Entry(ABOUT_ME, "skill", "communication", "setting", ABOUT_ME,
+          "Once for this computer: read what the user-level instruction files already say about the user, ask only "
+          "for what is missing (role, whether they write code, programs, units, what they can check), and save it "
+          "there between markers. Offered whether or not the folder has Git or instruction files; the offer shows "
+          "how often Claude's replies here used developer terms.", "",
+          plain="Claude asks a few short questions about your work, such as your role and the programs and units "
+                "you use, and saves the answers where every conversation reads them, so it answers for you without "
+                "being told again.", shows=DEV_TERMS, everywhere=True),
+    # Offered in a folder without Git, and anywhere once the person told about-me they do not write code:
+    # Git alone does not tell a developer, since someone else may have set the folder up.
     Entry("plain-words", "rule", "communication", "reasks", "nogit",
           "Count sessions with a request for another explanation.", PLAIN_INSTRUCTION,
           plain="Claude explains without commands or technical terms, and mentions a feature when it would "
-                "help you."),
+                "help you.", also=(NON_DEVELOPER,)),
+)
+BASICS = (
+    Entry("restate-goal", "rule", "communication", "setting", CORRECTIONS,
+          "With a short request, tell Claude to say in one line the goal, the finished state and what must not "
+          "change, then to start without waiting.", RESTATE_INSTRUCTION,
+          plain="With a short or open request, Claude first says in one line what it understood, then starts "
+                "without waiting."),
+    Entry("samples-first", "rule", "verification", "setting", BULK,
+          "With a request to change many files or rows, tell Claude to change and check two or three first, show "
+          "them, and go on unless a check fails.", SAMPLES_INSTRUCTION,
+          plain="When many files or rows change the same way, Claude changes two or three first, checks and shows "
+                "them, and goes on unless something looks wrong."),
+    Entry("brief-first", "skill", "communication", "setting", DRAFTING,
+          "With a request for a plan or PRD and no reference file, tell Claude to ask multiple-choice questions "
+          "first and write BRIEF.md.", BRIEF_INSTRUCTION,
+          plain="When you ask for a plan or PRD without a reference file, Claude first asks a few multiple-choice "
+                "questions, writes the answers into BRIEF.md and drafts from it in a new conversation."),
 )
 ANSWER = Entry("answer-first", "rule", "communication", "reasks", "reasks",
                "Count sessions with a request for another explanation.",
@@ -163,9 +269,13 @@ PIECES = (
           plain="A helper that Claude starts cannot save, publish or post anything; Claude does that after reading what the helper found. Claude Code only."),
     *NEW_PIECES,
     ANSWER,
+    *BASICS,
 )
 # Pieces a Codex hook cannot run: it cannot read a subagent's task or tell which subagent ran a command.
 CLAUDE_ONLY = ("subagent-questions", "subagent-readonly")
+EVERYWHERE = frozenset(entry.id for entry in PIECES if entry.everywhere)
+# Pieces whose catalog list row shows what they recorded: how often their instruction went to Claude.
+RECORDED = (REPEATED, ABOUT_ME, "restate-goal", "samples-first", "brief-first")
 # Pieces with an observe mode (record only, the default) and a block mode the user turns on.
 MODAL = ("unbacked-claims",)
 BASIC = tuple(Entry(key, "check", "basic rules", "computed", key,
@@ -196,6 +306,9 @@ CREATE TABLE IF NOT EXISTS catalog_evidence (
 CREATE TABLE IF NOT EXISTS catalog_commands (
     project TEXT, shape TEXT, session TEXT, instant REAL NOT NULL, hinted INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(project,shape,session));
+-- How often each developer term came up in Claude's replies here: the examples about-me's offer names.
+CREATE TABLE IF NOT EXISTS catalog_terms (
+    project TEXT, term TEXT, count INTEGER NOT NULL, PRIMARY KEY(project,term));
 """ + "".join(f"""
 UPDATE OR IGNORE catalog_choices SET piece='{new}' WHERE piece='{old}';
 DELETE FROM catalog_choices WHERE piece='{old}';
@@ -274,6 +387,9 @@ def describe(db, scope):
     modes = {r["piece"]: r["mode"] for r in db.execute("SELECT piece,mode FROM catalog_modes WHERE project=?", (scope,))}
     asks = {r["piece"]: r for r in db.execute("SELECT piece,declines,until,never FROM catalog_asks WHERE project=?",
                                               (scope,))}
+    # A piece asked once for the computer keeps its answers under the project ''.
+    asks.update({r["piece"]: r for r in db.execute(
+        "SELECT piece,declines,until,never FROM catalog_asks WHERE project=''") if r["piece"] in EVERYWHERE})
     result = []
     for entry in ENTRIES.values():
         row = states.get(entry.id)
@@ -287,14 +403,17 @@ def describe(db, scope):
         if entry.id in MODAL:
             # What the check recorded here, so a user can judge the observe records before blocking.
             item["mode"] = modes.get(entry.id, "observe")
-        if entry.id in MODAL or entry.id == REPEATED:
+        if entry.id in MODAL or entry.id in RECORDED:
             # repeated-commands' effect: "shown" for a first hint, "returned" for a hinted command that a
-            # later session typed out again instead of running the script.
+            # later session typed out again instead of running the script. The others record "shown" each
+            # time their instruction went to Claude, and about-me "saved" for each note it kept.
             item["recorded"] = {r["event"]: r["n"] for r in db.execute(
                 "SELECT event, count(*) AS n FROM catalog_events WHERE project=? AND piece=? GROUP BY event",
                 (scope, entry.id))}
         if entry.id == REPEATED:
             item["repeated_now"] = count_repeats(db, scope)
+        if entry.id == ABOUT_ME:
+            item["note_saved"] = about.written()
         result.append(item)
     return result
 
@@ -362,6 +481,10 @@ def signals(db, scope):
         result.add("other-language")
     if any((Path(scope) / name).is_file() for name in ("AGENTS.md", "CLAUDE.md", ".claude/CLAUDE.md")):
         result.add("instructions")
+    if not about.written():
+        result.add(ABOUT_ME)
+    if db.execute("SELECT 1 FROM metadata WHERE key=?", (NON_DEVELOPER,)).fetchone():
+        result.add(NON_DEVELOPER)
     if latest:
         result.update(k for k, v in json.loads(latest[0]).items() if isinstance(v, int) and v > 0)
     return result
@@ -442,19 +565,22 @@ def eligible(db, scope, matches, agent):
     stale = db.execute("SELECT piece FROM catalog_offers WHERE project=? AND session IS NOT NULL AND offered<?",
                        (scope, now - LATER[0])).fetchall()
     for row in stale:
-        put_off(db, scope, row["piece"])
+        put_off(db, asked(scope, row["piece"]), row["piece"])
     db.execute("UPDATE catalog_offers SET session=NULL WHERE project=? AND session IS NOT NULL AND offered<?",
                (scope, now - LATER[0]))
     chosen = {r[0] for r in db.execute("""SELECT piece FROM catalog_choices WHERE project=?
                   UNION SELECT piece FROM catalog_offers WHERE project=? AND session IS NOT NULL""", (scope, scope))}
     held = {r[0] for r in db.execute("SELECT piece FROM catalog_asks WHERE project=? AND (never=1 OR until>?)",
                                       (scope, now))}
+    held |= EVERYWHERE.intersection(r[0] for r in db.execute(
+        "SELECT piece FROM catalog_asks WHERE project='' AND (never=1 OR until>?)", (now,)))
     skip = CLAUDE_ONLY if agent == "codex" else ()
     trial_running = db.execute("""SELECT 1 FROM catalog_choices c JOIN trials t ON c.trial=t.piece
         WHERE c.project=? AND c.enabled=1 AND t.state='running' AND t.choice IS NULL""", (scope,)).fetchone()
     found = []
     for order, entry in enumerate(ENTRIES.values()):
-        if entry.id in chosen or entry.id in held or entry.id in skip or entry.detector not in matches:
+        if entry.id in chosen or entry.id in held or entry.id in skip or not matches.intersection((entry.detector,
+                                                                                                    *entry.also)):
             continue
         if entry.id in basic_rules.TERMINAL and not (environment.cjk_locale() or "broken-glyphs" in matches):
             continue
@@ -462,15 +588,32 @@ def eligible(db, scope, matches, agent):
             continue
         if entry.id == "reply-language" and reply_language_set(scope):
             continue
-        found.append((observed(db, scope, entry.detector) is None, order, entry))
+        found.append((shown_signal(db, scope, entry, matches)[1] is None, order, entry))
     return [entry for _, _, entry in sorted(found, key=lambda item: item[:2])]
 
 
-def evidence(db, scope, entry, lang):
+def asked(scope, piece):
+    """Where the answers to a piece's offers are kept: '' for a piece asked once for this computer."""
+    return "" if piece in EVERYWHERE else scope
+
+
+def shown_signal(db, scope, entry, matches):
+    """The signal an offer shows and its count, None for a fact about the folder: the count the piece
+    names when there is one, else the first of its own signals seen here."""
+    if entry.shows:
+        count = observed(db, scope, entry.shows)
+        if count:
+            return entry.shows, count
+    signal = next((s for s in (*entry.also, entry.detector) if s in matches), entry.detector)
+    return signal, observed(db, scope, signal)
+
+
+def evidence(db, scope, entry, lang, matches=None):
     """What an offer rests on: what was seen here, then why the piece helps where a source says so."""
     typed = db.execute("SELECT value FROM metadata WHERE key='typed_language'").fetchone()
-    seen = texts.observation(entry.detector, observed(db, scope, entry.detector), lang,
-                             typed[0] if typed else None, rule=entry.kind == "check")
+    signal, count = shown_signal(db, scope, entry, signals(db, scope) if matches is None else matches)
+    seen = texts.observation(signal, count, lang, typed[0] if typed else None, rule=entry.kind == "check",
+                             examples=term_examples(db, scope) if signal == DEV_TERMS else ())
     return " ".join(filter(None, (seen, texts.reason(entry.id, lang))))
 
 
@@ -487,21 +630,40 @@ def _offer(db, scope, session, lang, agent):
     candidates = eligible(db, scope, matches, agent)
     if not candidates:
         return None
-    entry = candidates[0]
-    row = db.execute("SELECT declines FROM catalog_asks WHERE project=? AND piece=?", (scope, entry.id)).fetchone()
+    db.execute("DELETE FROM catalog_offer_log WHERE instant<?", (now - 30 * DAY,))
+    return _make_offer(db, scope, session, lang, candidates[0], matches)
+
+
+def _make_offer(db, scope, session, lang, entry, matches):
+    """Bind an offer for `entry` to this session, so its next prompt answers it, and word it."""
+    now = time.time()
+    row = db.execute("SELECT declines FROM catalog_asks WHERE project=? AND piece=?",
+                     (asked(scope, entry.id), entry.id)).fetchone()
     db.execute("INSERT OR REPLACE INTO catalog_offers VALUES(?,?,?,?)", (scope, entry.id, now, session))
     db.execute("INSERT INTO catalog_offer_log VALUES(?)", (now,))
-    db.execute("DELETE FROM catalog_offer_log WHERE instant<?", (now - 30 * DAY,))
     step = min(row[0] if row else 0, len(LATER) - 1)
     shown = texts.shown_language(entry.id, lang)
-    return texts.offer(entry, shown, entry.trial, evidence(db, scope, entry, shown), step)
+    return texts.offer(entry, shown, entry.trial, evidence(db, scope, entry, shown, matches), step)
+
+
+def follow_up(db, scope, session, piece, agent="claude"):
+    """Offer a piece in this session as the next step of one the person is using, outside the weekly
+    limit since they are here and answering: plain-words right after about-me hears that the person
+    does not write code. Its next prompt answers it like a session-start offer. None when the piece
+    is on, held by a "later" or "never", or not worth offering here."""
+    matches = signals(db, scope)
+    entry = ENTRIES[piece]
+    if entry not in eligible(db, scope, matches, agent):
+        return None
+    return _make_offer(db, scope, session, texts.language(db), entry, matches)
 
 
 def answer(db, scope, session, prompt):
-    """The first prompt after the offer shown at this session's start answers it: "yes" turns the piece
-    on, "never" stops offering it, and "later", a bare "no" or a prompt about something else offers it
-    again after a wait that grows with each decline (LATER). Only that first prompt counts, so a later
-    "yes" to something else cannot turn anything on."""
+    """The first prompt after an offer shown in this session, at its start or right after another
+    piece (follow_up), answers it: "yes" turns the piece on, "never" stops offering it, and "later", a
+    bare "no" or a prompt about something else offers it again after a wait that grows with each
+    decline (LATER). Only that first prompt counts, so a later "yes" to something else cannot turn
+    anything on."""
     rows = db.execute("SELECT piece FROM catalog_offers WHERE project=? AND session=?", (scope, session)).fetchall()
     if not rows:
         return
@@ -515,15 +677,17 @@ def answer(db, scope, session, prompt):
         turned = [p for p in pieces if p != "test-outcomes"]
         for piece in turned:
             configure(db, scope, piece, True)
-        return _acknowledged(texts.enabled(turned, lang), "and turned on: " + ", ".join(turned))
+        # about-me starts at once: the yes was to being asked these questions.
+        then = [about.interview(about_me_command(scope)) for piece in turned if piece == ABOUT_ME]
+        return _acknowledged(texts.enabled(turned, lang), "and turned on: " + ", ".join(turned), then)
     if kind == "never":
         for piece in pieces:
             db.execute("""INSERT INTO catalog_asks(project,piece,never) VALUES(?,?,1)
-                          ON CONFLICT(project,piece) DO UPDATE SET never=1""", (scope, piece))
+                          ON CONFLICT(project,piece) DO UPDATE SET never=1""", (asked(scope, piece), piece))
         return _acknowledged(texts.never(pieces, lang), "so it is never offered again")
     step = 0
     for piece in pieces:
-        step = put_off(db, scope, piece)
+        step = put_off(db, asked(scope, piece), piece)
     if kind in ("later", "no"):
         return _acknowledged(texts.later(pieces, step, lang), "so it is offered again later")
     return None
@@ -541,10 +705,16 @@ def put_off(db, project, piece):
     return step
 
 
-def _acknowledged(message, what):
-    return {"systemMessage": message, "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext":
-            "This reply answered the harness-trials offer shown at the session start, " + what + ". It asks for "
-            "nothing else. Acknowledge it in one short sentence in the user's language."}}
+def _acknowledged(message, what, then=()):
+    """The answer's confirmation, and for Claude what comes next: nothing, or the first step of a
+    piece that starts when it is turned on."""
+    context = "This reply answered the harness-trials offer shown in this session, " + what + ". "
+    if then:
+        context += "Acknowledge it in one short sentence in the user's language, then: " + " ".join(then)
+    else:
+        context += "It asks for nothing else. Acknowledge it in one short sentence in the user's language."
+    return {"systemMessage": message,
+            "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": context}}
 
 
 def assigned(db, scope, entry, session):
@@ -641,10 +811,18 @@ def operational_signals(db, scope, event):
             matches.append("commit")
         if SHEET_WORDS.search(prompt):
             matches.append("spreadsheets")
+        if correction(prompt):
+            matches.append(CORRECTIONS)
+        if bulk_request(prompt):
+            matches.append(BULK)
+        if draft_request(prompt):
+            matches.append(DRAFTING)
     elif name == "PostToolUse":
         path = (event.get("tool_input") or {}).get("file_path") or ""
         if Path(path).suffix.lower() in sheets.SUFFIXES:
             matches.append("spreadsheets")
+    elif name == "Stop":
+        count_terms(db, scope, event.get("last_assistant_message") or "")
     if not matches:
         return
     if name == "PreToolUse":
@@ -652,12 +830,106 @@ def operational_signals(db, scope, event):
         db.execute("PRAGMA busy_timeout = 200")
     try:
         for signal in matches:
-            db.execute("INSERT OR IGNORE INTO catalog_signals VALUES(?,?)", (scope, signal))
-            db.execute("""INSERT INTO catalog_evidence VALUES(?,?,1,?) ON CONFLICT(project,signal)
-                          DO UPDATE SET count=count+1, last=excluded.last""", (scope, signal, time.time()))
+            bump(db, scope, signal)
     finally:
         if name == "PreToolUse":
             db.execute("PRAGMA busy_timeout = 10000")
+
+
+def bump(db, scope, signal, count=1):
+    """Count `count` more sightings of a signal here."""
+    db.execute("INSERT OR IGNORE INTO catalog_signals VALUES(?,?)", (scope, signal))
+    db.execute("""INSERT INTO catalog_evidence VALUES(?,?,?,?) ON CONFLICT(project,signal)
+                  DO UPDATE SET count=count+excluded.count, last=excluded.last""", (scope, signal, count, time.time()))
+
+
+def correction(prompt):
+    """restate-goal's evidence: a prompt that corrects the last answer ("아니 그게 아니라"), or a short
+    edit request that names a file and says little else. An answer to an offer is neither."""
+    text = prompt.strip()
+    if not text or texts.reply_kind(text):
+        return False
+    if CORRECTION.search(text):
+        return True
+    return len(text) <= SHORT_EDIT and bool(FILE_REF.search(text)) and bool(EDIT_WORD.search(text))
+
+
+def bulk_request(prompt):
+    """samples-first's evidence and cue: a request to change many files or rows the same way."""
+    return bool(BULK_REQUEST.search(prompt)) and not texts.reply_kind(prompt.strip())
+
+
+def draft_request(prompt):
+    """brief-first's evidence and cue: a plan or PRD asked for without a file to start from."""
+    return bool(DRAFT_REQUEST.search(prompt)) and not FILE_REF.search(prompt)
+
+
+def short_request(prompt):
+    """restate-goal's cue: a short prompt that asks for something, not a go-ahead such as "진행해", an
+    answer to an offer, a command, or a thank-you."""
+    text = prompt.strip()
+    return (2 <= len(text) <= SHORT_REQUEST and not text.startswith(("/", "<")) and not texts.reply_kind(text)
+            and not metrics.APPROVAL.match(text) and bool(REQUEST.search(text)))
+
+
+def calls_for(piece, prompt):
+    """Whether this prompt gets a rule's or a workflow's instruction: the always-on rules with every
+    prompt, the others with the prompts they are for."""
+    if piece in (ANSWER.id, "plain-words"):
+        return True
+    cue = {"commit-review": lambda: workflows.COMMIT.search(prompt), "investigation": lambda: workflows.BUG.search(prompt),
+           "restate-goal": lambda: short_request(prompt), "samples-first": lambda: bulk_request(prompt),
+           "brief-first": lambda: draft_request(prompt), ABOUT_ME: lambda: ABOUT_ME_ASK.search(prompt)}.get(piece)
+    return bool(cue and cue())
+
+
+def developer_terms(text):
+    """Developer terms in a reply, outside code blocks: {term: times}."""
+    prose = FENCED.sub(" ", text)
+    found = Counter()
+    for label, pattern in DEV_TERM_PATTERNS:
+        times = len(pattern.findall(prose))
+        if times:
+            found[label] += times
+    return found
+
+
+def count_terms(db, scope, message):
+    """about-me's evidence: how often a finished reply used developer terms, and which ones. Only the
+    counts of terms from a fixed list are kept, never the reply."""
+    found = developer_terms(message)
+    if not found:
+        return
+    bump(db, scope, DEV_TERMS, sum(found.values()))
+    for term, times in found.items():
+        db.execute("""INSERT INTO catalog_terms VALUES(?,?,?) ON CONFLICT(project,term)
+                      DO UPDATE SET count=count+excluded.count""", (scope, term, times))
+
+
+def term_examples(db, scope, limit=3):
+    return [r[0] for r in db.execute("SELECT term FROM catalog_terms WHERE project=? ORDER BY count DESC, term LIMIT ?",
+                                     (scope, limit))]
+
+
+def count_turn_edits(db, scope, sid, event):
+    """samples-first's evidence: a turn whose edit tools changed more than BULK_FILES files counts once.
+    The paths stay in this session's state until its next prompt."""
+    name = event.get("hook_event_name")
+    if name == "UserPromptSubmit":
+        if workflows.get(db, scope, sid, "turn-edits"):
+            workflows.put(db, scope, sid, "turn-edits", [])
+        return
+    if name != "PostToolUse" or event.get("tool_name") not in protection.EDIT_TOOLS:
+        return
+    data = event.get("tool_input") or {}
+    path = data.get("file_path") or data.get("notebook_path")
+    seen = workflows.get(db, scope, sid, "turn-edits") or []
+    if not path or path in seen or len(seen) > BULK_FILES:
+        return
+    seen.append(path)
+    workflows.put(db, scope, sid, "turn-edits", seen)
+    if len(seen) == BULK_FILES + 1:
+        bump(db, scope, BULK)
 
 
 APP = (Path(__file__).resolve().parent / "app.py").as_posix()
@@ -673,6 +945,12 @@ def history_hint(scope):
             "the current content first, so it can be undone too, and asking again changes nothing more. Tell the user "
             "in plain words which files you restored, and name any file it left as unknown."
             + (" In PowerShell, start the command with & ." if os.name == "nt" else ""))
+
+
+def about_me_command(scope):
+    """The command that saves the about-me note."""
+    return (f'"{Path(sys.executable).as_posix()}" -X utf8 -B "{APP}" catalog about-me '
+            f'--project "{Path(scope).as_posix()}"')
 
 
 def language_hint(typed):
@@ -787,7 +1065,18 @@ def dispatch(db, event, skip=()):
         if path:
             target = (Path(event["cwd"]) / path).resolve()
             scope = scope_for(db, next(p for p in target.parents if p.is_dir()))
-    quietly(operational_signals, db, scope, event)
+    # Counting what a reply or a tool call shows must never make the person wait: a registry busy with
+    # file-history's copy costs these counts, not the connection's 10 seconds after each edit or reply.
+    quick = name in ("PostToolUse", "Stop")
+    if quick:
+        db.execute("PRAGMA busy_timeout = 200")
+    try:
+        quietly(operational_signals, db, scope, event)
+        if name == "UserPromptSubmit" or (name == "PostToolUse" and tool in protection.EDIT_TOOLS):
+            quietly(count_turn_edits, db, scope, sid, event)
+    finally:
+        if quick:
+            db.execute("PRAGMA busy_timeout = 10000")
     repeat = None
     if name == "PostToolUse" and tool == "Bash":
         # Counted in every project, piece on or not: a registry busy with file-history's copy costs this
@@ -869,6 +1158,9 @@ def dispatch(db, event, skip=()):
                         history.latest_mark(db, scope) if saved is not None else None)
                 if saved:
                     quietly(record, db, scope, piece, "kept")
+                if saved and saved > BULK_FILES:
+                    # The last turn changed many files, by edit tools or by a script: samples-first's evidence.
+                    quietly(bump, db, scope, BULK)
                 if UNDO.search(prompt):
                     hints.append(history_hint(scope))
             if piece == "spreadsheet-check":
@@ -884,12 +1176,15 @@ def dispatch(db, event, skip=()):
                     record(db, scope, piece, "shown")
             if piece == "reply-language" and texts.written(prompt) in LANGUAGES:
                 hints.append(language_hint(texts.written(prompt)))
-            if (piece in (ANSWER.id, "plain-words") or (piece == "commit-review" and workflows.COMMIT.search(prompt)) or
-                    (piece == "investigation" and workflows.BUG.search(prompt))):
-                if assigned(db, scope, entry, sid):
-                    hint = workflows.commit_review(scope) if piece == "commit-review" else entry.instruction
-                    hints.append(hint)
-                    record(db, scope, piece, "shown")
+            if calls_for(piece, prompt) and assigned(db, scope, entry, sid):
+                if piece == "commit-review":
+                    hint = workflows.commit_review(scope)
+                elif piece == ABOUT_ME:
+                    hint = about.interview(about_me_command(scope))
+                else:
+                    hint = entry.instruction
+                hints.append(hint)
+                record(db, scope, piece, "shown")
     computed = enabled.intersection(basic_rules.RULES)
     if computed and name == "PostToolUse" and tool in protection.EDIT_TOOLS:
         for key, result in checks(db, scope, sorted(computed)).items():
@@ -936,7 +1231,7 @@ def _before_tool(db, scope, sid, event, active):
 def command(parser):
     cat = parser.add_parser("catalog")
     cat.add_argument("operation", choices=("list", "enable", "disable", "enforce", "observe", "audit", "review-block", "keep", "check",
-                                              "compare", "run", "checkpoint"))
+                                              "compare", "run", "checkpoint", "about-me"))
     cat.add_argument("piece", nargs="?", choices=ENTRIES)
     cat.add_argument("--project", default=".")
     cat.add_argument("--consent", action="store_true")
@@ -947,12 +1242,41 @@ def command(parser):
     cat.add_argument("--test-command")
     cat.add_argument("--block", type=int)
     cat.add_argument("--judgment", choices=("correct", "wrong"))
+    cat.add_argument("--text", help="about-me: the note, a few short lines")
+    cat.add_argument("--not-developer", action="store_true", help="about-me: the user does not write code")
+
+
+def save_about_me(db, scope, args):
+    """Keep the about-me note in each agent's user-level instruction file. Whether the person writes code
+    is their latest answer; a no offers plain-words next in this session, wherever the folder is."""
+    note = (args.text if args.text is not None else
+            args.file.read_text(encoding="utf-8") if args.file else "").strip()
+    if not 0 < len(note) <= about.MAX_NOTE:
+        raise ValueError(f"Give the note in 1 to {about.MAX_NOTE} characters with --text")
+    saved, managed = about.save(note)
+    if args.not_developer:
+        db.execute("INSERT OR REPLACE INTO metadata VALUES(?,?)", (NON_DEVELOPER, time.time()))
+    else:
+        db.execute("DELETE FROM metadata WHERE key=?", (NON_DEVELOPER,))
+    record(db, scope, ABOUT_ME, "saved")
+    result = {"saved": saved}
+    if managed:
+        # What to paste into a file another tool keeps, markers included, so the offer stops once it is there.
+        result["managed"], result["block"] = managed, about.block(note)
+    claude, codex = os.environ.get("CLAUDE_CODE_SESSION_ID"), os.environ.get("CODEX_THREAD_ID")
+    if args.not_developer and (claude or codex):
+        offer = follow_up(db, scope, claude or codex, "plain-words", "claude" if claude else "codex")
+        if offer:
+            result["offer"] = offer
+    return result
 
 
 def execute(db, args):
     scope = scope_for(db, args.project)
     if args.operation == "list":
         return describe(db, scope)
+    if args.operation == "about-me":
+        return save_about_me(db, scope, args)
     if args.operation == "check":
         if args.piece and args.piece not in basic_rules.RULES:
             raise ValueError("Select a computed basic rule to check")
