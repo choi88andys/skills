@@ -102,6 +102,8 @@ def folder_day(db, scope):
     found = history.walk(scope, 2.0) or []
     if any(Path(rel).suffix.lower() in catalog.sheets.SUFFIXES for rel, _, _ in found):
         db.execute("INSERT OR IGNORE INTO catalog_signals VALUES(?,?)", (scope, "spreadsheets"))
+    # pdf-tools: at most 20 PDFs a day, each read at its start and end only.
+    catalog.note_long_pdfs(db, scope, [Path(scope) / rel for rel, _, _ in found if rel.lower().endswith(".pdf")][:20])
 
 
 def workflows_day(db, scope):
