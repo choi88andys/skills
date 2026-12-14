@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 from metrics import records
-from protection import SCRIPTS, git
+from protection import SCRIPTS, SHELL_TOOLS, git
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS catalog_session (
@@ -99,7 +99,7 @@ def checkpoint(db, scope, sid, event):
                 file = data.get("file_path") or data.get("notebook_path")
                 if block.get("name") in ("Edit", "Write", "MultiEdit", "NotebookEdit") and file:
                     files[file] = None
-                if block.get("name") == "Bash":
+                if block.get("name") in SHELL_TOOLS:
                     commands = (commands + [str(data.get("command", ""))[:160]])[-4:]
     state = {"latest_user_messages": messages, "edited_files": list(files)[-MAX_FILES:],
              "recent_commands": commands, "latest_test": get(db, scope, sid, "test-result")}
@@ -137,7 +137,7 @@ def verify(db, scope, sid, event):
         put(db, scope, sid, "bounces", 0)
     elif name in ("PostToolUse", "PostToolUseFailure"):
         tool_input = event.get("tool_input") or {}
-        if (event.get("tool_name") == "Bash" and Path(event["cwd"]).resolve() == Path(scope)
+        if (event.get("tool_name") in SHELL_TOOLS and Path(event["cwd"]).resolve() == Path(scope)
                 and not tool_input.get("run_in_background") and tool_input.get("command", "").strip() == cmd):
             result = event.get("tool_response") or {}
             passed = name == "PostToolUse" and (not isinstance(result, dict) or
