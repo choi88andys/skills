@@ -62,11 +62,15 @@ Now and then, at the start of a session, a message asks whether to turn one piec
 
 A piece is not offered where it would change nothing: reply-language stays away when Claude Code's language setting or your instruction files already say which language to reply in.
 
-A choice belongs to one project folder on this computer.
+A choice belongs to one project folder on this computer, except about-me, which is asked once for the computer.
 
 ## Pieces that help without code
 
-- **plain-words**: Claude explains without commands or technical terms, and mentions a feature when it would help you. It is tried before it stays.
+- **about-me**: asked once for the computer, not per folder. Claude asks a few short questions about your work (your role, whether you write code, the programs and units you use, what you can check yourself) and saves the answers in the instruction file every conversation reads. Change them any time by asking.
+- **plain-words**: Claude explains without commands or technical terms, and mentions a feature when it would help you. It is offered in a folder without Git, and anywhere right after you tell about-me that you do not write code. It is tried before it stays.
+- **restate-goal**: with a short request, Claude first says in one line what it understood (the goal, what done looks like, what must not change), then starts without waiting.
+- **samples-first**: when many files or rows change the same way, Claude changes two or three first, checks and shows them, then goes on unless something looks wrong. Ask it to wait after the samples if you want to look first.
+- **brief-first**: when you ask for a plan or PRD without a reference file, Claude first asks a few multiple-choice questions, writes the answers into BRIEF.md, and drafts from that file in a new conversation.
 - **answer-first**: Claude leads with the answer in one plain sentence.
 - **compaction-checkpoint**: your decisions survive when a long conversation is shortened.
 - **instruction-change**: Claude is told when its instruction files changed, so it does not keep following old rules.
