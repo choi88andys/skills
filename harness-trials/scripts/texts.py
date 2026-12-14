@@ -18,6 +18,7 @@ NAMES_KO = {
     "file-history": "바뀌기 전 파일 보관",
     "send-guard": "보내기 전 확인",
     "dangerous-command": "위험한 명령 막기",
+    "repeated-commands": "되풀이되는 명령을 스크립트로",
     "spreadsheet-check": "엑셀과 CSV 점검",
     "reply-language": "한국어로 답하기",
     "plain-words": "쉬운 말로 설명하기",
@@ -40,6 +41,8 @@ PLAIN_KO = {
     "send-guard": "슬랙 메시지, 메일, 댓글, 일정 초대처럼 다른 사람이 받는 것은 '보내'라고 말할 때만 보내요. "
                   "그 전에는 초안을 먼저 보여 드려요.",
     "dangerous-command": "작업을 되살릴 수 없게 지우거나 파일을 컴퓨터 밖으로 보내는 명령을 실행 전에 막아요.",
+    "repeated-commands": "Claude가 같은 긴 명령을 다른 대화에서 또 쓰면 이 폴더에 스크립트 파일로 저장해요. "
+                         "그다음부터는 그 파일을 실행해서, 같은 일이 매번 같은 방식으로 돌아가요.",
     "spreadsheet-check": "Claude가 엑셀이나 CSV를 바꾸면 빠진 데이터, 사라진 앞자리 0, 엑셀에서 깨질 한글이 "
                          "없는지 바로 확인해요.",
     "reply-language": "Claude가 답과 문서를 한국어로 써요.",
@@ -91,6 +94,8 @@ WAITS = {"en": ("2 hours", "a day", "a week", "4 weeks"), "ko": ("2시간", "하
 # What an offer rests on: what the plugin counted here ({n} times), or a fact about the folder.
 SEEN = {
     "commands": ("Claude ran commands here {n} times.", "Claude가 이 폴더에서 명령을 {n}번 실행했어요."),
+    "repeated-commands": ("Long commands Claude typed out again in 3 or more conversations here: {n}.",
+                          "Claude가 이 폴더의 대화 3개 이상에서 같은 긴 명령을 다시 쓴 것이 {n}가지 있어요."),
     "debugging": ("You asked to fix something broken {n} times.", "고장 난 것을 고쳐 달라는 요청이 {n}번 있었어요."),
     "commit": ("You asked for a commit {n} times.", "커밋해 달라는 요청이 {n}번 있었어요."),
     "subagents": ("Claude handed work to a helper {n} times.", "Claude가 도우미에게 일을 {n}번 맡겼어요."),
@@ -115,6 +120,10 @@ REASONS = {
                      "Claude Code의 되돌리기는 명령으로 바뀐 파일을 돌려놓지 못해요(Anthropic 문서)."),
     "send-guard": ("People approve 93% of permission prompts, so a prompt alone rarely stops a wrong send (Anthropic).",
                    "사람들은 권한 확인 창의 93%를 그냥 허용해서, 확인 창만으로는 잘못 보내는 일을 막기 어려워요(Anthropic)."),
+    "repeated-commands": ("A command joined with pipes or && runs without asking only when every part of it is "
+                          "allowed, while one script approved once stays approved in that project (Claude Code docs).",
+                          "파이프나 &&로 이은 명령은 모든 부분이 허용돼야 묻지 않고 돌아가요. "
+                          "스크립트는 한 번 허용하면 그 폴더에서 계속 허용돼요(Claude Code 문서)."),
     "spreadsheet-check": ("Excel keeps only 15 digits of a number and drops leading zeros (Microsoft docs).",
                           "엑셀은 숫자를 15자리까지만 저장하고, 앞자리 0을 지워요(Microsoft 문서)."),
     "reply-language": ("", "Claude는 한국어로 일해도 영어로 일할 때 성능의 97% 이상을 내요(Anthropic 문서)."),
