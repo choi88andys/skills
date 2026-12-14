@@ -38,6 +38,11 @@ NAMES_KO = {
     "restate-goal": "이해한 내용 먼저 말하기",
     "samples-first": "몇 건 먼저 해 보기",
     "brief-first": "쓰기 전에 먼저 묻기",
+    "work-folder": "일 폴더에서 시작하기",
+    "fresh-start": "새 대화로 넘어갈 때 알려 주기",
+    "wait-alerts": "기다릴 때 알림 받기",
+    "routines": "매달 하는 일을 루틴으로",
+    "standing-rules": "반복하는 지시를 파일에 적기",
 }
 PLAIN_KO = {
     "file-history": "메시지를 보낼 때마다 이 폴더에서 바뀐 파일을 이 컴퓨터에 보관해요. "
@@ -74,6 +79,15 @@ PLAIN_KO = {
                      "결과를 보여 드린 뒤 나머지를 계속해요. 이상하면 거기서 멈춰요.",
     "brief-first": "참고 파일 없이 기획서나 PRD를 써 달라고 하면 Claude가 먼저 객관식 질문을 몇 개 해요. "
                    "답은 BRIEF.md에 모아 둬요. 그다음 새 대화에서 그 파일을 보고 써요.",
+    "work-folder": "홈 폴더나 바탕화면에서 대화를 시작하면 일 폴더를 만들자고 한 줄로 알려 드려요. "
+                   "일 폴더에서 시작하면 폴더를 믿어도 되는지 다시 묻지 않아요.",
+    "fresh-start": "같은 정정이 계속 통하지 않거나 긴 대화에서 다른 일을 시키면 Claude가 새 대화를 권해요. "
+                   "이전 대화는 /resume으로 다시 열 수 있어요.",
+    "wait-alerts": "Claude가 확인을 기다리거나 답을 마치면 컴퓨터 알림을 보내 드려요. 그동안 다른 프로그램을 써도 돼요.",
+    "routines": "'루틴으로 저장해 줘'라고 하면 이번 일의 순서를 파일로 적어 둬요. "
+                "다음 달에 그 이름으로 부르면 같은 순서로 해요.",
+    "standing-rules": "여러 대화에서 같은 지시를 하면 Claude가 지시 파일에 한 줄로 적어 두자고 해요. "
+                      "그다음부터는 다시 말하지 않아도 돼요.",
 }
 TERMS = {
     "en": " Claude uses it in about four of five sessions to compare, and turns it off by itself after "
@@ -124,6 +138,15 @@ SEEN = {
                  "참고 파일 없이 기획서나 PRD를 써 달라는 요청이 {n}번 있었어요."),
     "dev-terms": ("Claude's replies here used developer terms {n} times, such as {examples}.",
                   "이 폴더에서 Claude의 답에 개발 용어가 {n}번 나왔어요(예: {examples})."),
+    "repeat-corrections": ("Conversations here with two corrections in a row: {n}.",
+                           "이 폴더에서 정정이 연달아 두 번 나온 대화가 {n}번 있었어요."),
+    "long-sessions": ("Conversations here that went past 20 messages: {n}.", "이 폴더에서 메시지가 20번을 넘은 대화가 {n}번 있었어요."),
+    "slow-replies": ("Answers you gave more than 3 minutes after Claude finished: {n}.",
+                     "Claude가 답을 마치고 3분 넘게 지나서 답한 일이 {n}번 있었어요."),
+    "period-steps": ("Conversations here with a multi-step request naming a month or a period: {n}.",
+                     "이 폴더에서 월이나 기간을 넣은 여러 단계 요청이 {n}개 대화에서 있었어요."),
+    "repeated-rules": ("The same standing instruction came up in 3 or more conversations here: {n}.",
+                       "이 폴더의 대화 3개 이상에서 같은 지시를 다시 한 것이 {n}가지 있어요."),
 }
 FACTS = {
     "spreadsheets": ("This folder holds Excel or CSV files.", "이 폴더에 엑셀이나 CSV 파일이 있어요."),
@@ -133,6 +156,8 @@ FACTS = {
                      "이 폴더에 지시 파일(CLAUDE.md나 AGENTS.md)이 있어요."),
     "about-me": ("No note about your work has been saved with this feature yet.", "아직 이 기능으로 적어 둔 내용이 없어요."),
     "non-developer": ("You said you do not write code.", "코드를 쓰지 않는다고 하셨어요."),
+    "loose-folder": ("This conversation started outside a work folder, such as the home folder or the Desktop.",
+                     "이번 대화를 일 폴더가 아닌 곳(홈 폴더나 바탕화면 같은)에서 시작했어요."),
 }
 RULE_SEEN = ("{n} places in the instruction files do not follow it.", "지시 파일에서 이 규칙에 맞지 않는 곳이 {n}곳 있어요.")
 LANGUAGE_NAMES = {"ko": ("Korean", "한국어"), "ja": ("Japanese", "일본어"), "zh": ("Chinese", "중국어")}
@@ -163,6 +188,20 @@ REASONS = {
                       "많이 바꿀 때는 몇 개에 먼저 해 보고 고친 뒤에 나머지를 하라고 해요(Claude Code 문서)."),
     "brief-first": ("Have it challenge your assumptions and make a fuzzy idea concrete before it writes (OpenAI docs).",
                     "쓰기 전에 가정을 따져 묻고, 막연한 생각을 구체적으로 만들라고 해요(OpenAI 문서)."),
+    "work-folder": ("Started in the home folder, Claude Code keeps your trust answer for that conversation only "
+                    "(Claude Code docs).",
+                    "홈 폴더에서 시작하면 Claude Code가 믿어도 된다는 답을 그 대화에서만 기억해요(Claude Code 문서)."),
+    "fresh-start": ("A third correction mostly adds to a conversation that already holds two failed attempts "
+                    "(Claude Code docs).",
+                    "세 번째 정정은 실패한 두 시도가 든 대화에 더해질 뿐이라고 해요(Claude Code 문서)."),
+    "wait-alerts": ("Claude Code shows desktop notifications by itself only in Ghostty, Kitty and iTerm2 (Claude Code docs).",
+                    "Claude Code는 Ghostty, Kitty, iTerm2에서만 스스로 알림을 띄워요(Claude Code 문서)."),
+    "routines": ("Anthropic's finance team ran data work from plain text step files, and Claude asked for inputs "
+                 "such as dates (Anthropic).",
+                 "Anthropic 재무팀은 작업 순서를 글 파일로 적어 맡겼고, 날짜 같은 입력은 Claude가 물었어요(Anthropic)."),
+    "standing-rules": ("Claude Code's guide says to write a rule down when you type the correction you typed last "
+                       "session (Claude Code docs).",
+                       "지난 대화에서 한 정정을 또 하고 있다면 지시 파일에 적을 때라고 해요(Claude Code 문서)."),
 }
 
 
@@ -313,6 +352,32 @@ def welcome(lang, agent):
     fresh = "/clear" if agent == "claude" else "/new"
     return (f"harness-trials is ready. Talk in any language. If a result looks wrong, {back}; "
             f"type {fresh} before starting something unrelated so the earlier conversation does not mix in.")
+
+
+def agent_name(agent):
+    return "Codex" if agent == "codex" else "Claude Code"
+
+
+ALERTS = {
+    "permission": ("Claude is waiting for your approval.", "Claude가 확인을 기다려요."),
+    "finished": ("Claude finished and is waiting for you.", "Claude가 답을 마쳤어요."),
+    "paused": ("Claude paused; it carries on when the background work is done.",
+               "백그라운드 작업이 끝나면 Claude가 이어서 해요."),
+}
+
+
+def alert(moment, lang):
+    return ALERTS[moment][1 if lang == "ko" else 0]
+
+
+def work_folder(lang, agent):
+    """work-folder's line at a session start outside a work folder."""
+    who = agent_name(agent)
+    if lang == "ko":
+        return (f"일 폴더가 아닌 곳에서 시작했어요. 일마다 폴더를 만들어 그 안에서 {who}를 시작하면 "
+                "폴더를 믿어도 되는지 다시 묻지 않아요. 폴더를 만들어 달라고 하면 도와 드려요.")
+    return (f"This conversation started outside a work folder. Start {who} in a folder made for the job and it stops "
+            "asking whether to trust the folder. Ask and Claude makes one for you.")
 
 
 def enabled(pieces, lang):
