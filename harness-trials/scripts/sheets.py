@@ -2,8 +2,9 @@
 
 Someone who hands Claude an accounting export gets a changed file back and cannot see what a
 script did to it: a row that went missing, an ID that lost its leading zero, Korean text that
-Excel will show as broken characters, formulas replaced by their values. summary() reads one
-file; findings() names those changes against an earlier summary of the same file."""
+Excel will show as broken characters, formulas replaced by their values, and what a script that
+writes a new workbook drops: other sheets, cell comments, charts and images, colors and formats.
+summary() reads one file; findings() names those changes against an earlier summary of it."""
 import csv
 import io
 import re
@@ -123,7 +124,7 @@ def _xlsx(stream):
                 if element.tag == MAIN + "si":
                     shared.append("".join(t.text or "" for t in element.iter(MAIN + "t")))
                     element.clear()
-        sheets, formulas, text_seen, truncated, budget = [], 0, [], False, MAX_CELLS
+        sheets, formulas, text_seen, truncated, budget, styled = [], 0, [], False, MAX_CELLS, 0
         for name, member in _sheet_members(archive, names):
             sheet = _Sheet(name)
             for _, element in ElementTree.iterparse(archive.open(member)):
@@ -134,6 +135,8 @@ def _xlsx(stream):
                     column = _letter_index(cell.get("r"))
                     column = len(cells) if column is None else column
                     kind = cell.get("t", "n")
+                    if cell.get("s") not in (None, "0"):
+                        styled += 1   # a fill, a border, or a number or date format of its own
                     if cell.find(MAIN + "f") is not None:
                         formulas += 1
                     value = cell.find(MAIN + "v")
@@ -158,8 +161,18 @@ def _xlsx(stream):
             sheets.append(sheet)
             if truncated:
                 break
+        comments = 0
+        for member in names:
+            if re.fullmatch(r"xl/comments\d*\.xml|xl/threadedComments/threadedComment\d*\.xml", member):
+                for _, element in ElementTree.iterparse(archive.open(member)):
+                    if element.tag.endswith("}comment") or element.tag.endswith("}threadedComment"):
+                        comments += 1
+                    element.clear()
+        drawings = sum(1 for member in names
+                       if re.fullmatch(r"xl/(?:drawings/drawing\d+\.xml|charts/chart\d+\.xml|media/[^/]+)", member))
     text = "".join(text_seen[:200000])
-    return {"kind": "xlsx", "encoding": None, "bom": False, "formulas": formulas,
+    return {"kind": "xlsx", "encoding": None, "bom": False, "formulas": formulas, "styled": styled,
+            "comments": comments, "drawings": drawings,
             "hangul": bool(HANGUL.search(text)), "broken": len(MOJIBAKE.findall(text)),
             "sheets": [s.facts() for s in sheets], "truncated": truncated}
 
@@ -282,7 +295,26 @@ def findings(label, after, before=None):
     if before and before["formulas"] > after["formulas"]:
         result.append(("formulas", f"{label} has {after['formulas']} formulas, {before['formulas']} before: "
                        "the others became fixed values."))
+    if before and before["kind"] == after["kind"] == "xlsx":
+        result += _workbook_losses(label, after, before)
     return result
+
+
+def _workbook_losses(label, after, before):
+    """What a script that writes a new workbook from the data drops: the sheets it did not read, cell
+    comments, charts and images, and the colors and number or date formats of the cells."""
+    found = []
+    lost = [s["name"] for s in before["sheets"] if s["name"] not in {t["name"] for t in after["sheets"]}]
+    if lost and after["sheets"] and len(before["sheets"]) > 1:
+        found.append(("sheets", f"{label} lost the sheets {', '.join(lost)}. Write the result into a copy of the "
+                      "original workbook so the other sheets stay."))
+    for key, words in (("comments", "cell comments"), ("drawings", "charts, shapes or images")):
+        if before.get(key, 0) > after.get(key, 0):
+            found.append((key, f"{label} has {after.get(key, 0)} {words}, {before[key]} before."))
+    if before.get("styled", 0) >= 20 and after.get("styled", 0) * 2 < before["styled"]:
+        found.append(("formats", f"{label} has formatting on {after.get('styled', 0)} cells, {before['styled']} "
+                      "before: fill colors and number or date formats were dropped."))
+    return found
 
 
 def totals(after, before=None, limit=4):

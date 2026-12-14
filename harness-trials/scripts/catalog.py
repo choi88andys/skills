@@ -24,6 +24,7 @@ import protection
 import sheets
 import subagents
 import texts
+import workfiles
 import workflows
 from runner import DAY, held_out
 
@@ -171,6 +172,62 @@ SLOW_REPLY = 180
 ROUTINE_SESSIONS = 3
 RULE_SESSIONS = 3
 GRADUATED = 3   # fresh-start stops once the person started this many new conversations themselves
+# Checking results, office files and documents for other people (the owner's review, sections C to E, 2026-12-14).
+UNNAMED_CHANGES = "unnamed-changes"   # a turn changed files and its reply named none of them
+LAW_QUESTIONS = "law-questions"       # a request about tax or law
+SCAN_READS = "scan-reads"             # Claude read a PDF or an image
+OPEN_FILES = "open-files"             # a write to an office file another program held open
+ORIGINAL_WRITES = "original-writes"   # a write over a spreadsheet or Word document older than the conversation
+PARTIAL_READS = "partial-reads"       # a read cut short with a PARTIAL view notice
+COLOR_REQUESTS = "color-requests"     # a spreadsheet request that refers to cell colors
+FLOAT_MONEY = "float-money"           # a script writing a spreadsheet with round() or float()
+LONG_PDFS = "long-pdfs"               # the folder has a PDF over 10 pages and pdftoppm is missing
+DOC_REQUESTS = "doc-requests"         # a request to draft a document
+SEND_CHECKS = "send-checks"           # a check asked for before sending, or a send held by send-guard
+RECEIPT_REASON = (
+    "You changed {files} in this turn, but your reply does not say what changed. Before you finish, tell the user "
+    "for each file where it changed (the sheet and cells, the section or the lines), what it was before and after, "
+    "and how many places changed.")
+LAW_INSTRUCTION = (
+    "This request touches tax or law. For each rule, rate, deduction or deadline you state, give its source (the "
+    "law and article, a National Tax Service page or ruling) and the date it applies from or was checked. If you "
+    "cannot, say plainly that you have not verified it. Never present a rule from memory as current.")
+SCAN_HINT = (
+    "If numbers from this document go into a spreadsheet, add up the lines you read and compare the sum with the "
+    "total printed on the document. Show any difference, and list the values a person should check against the "
+    "original.")
+OPEN_REASON = (
+    "{name} is open in another program ({lock} is beside it). Writing now can fail, or be lost when that program "
+    "saves its own copy. Ask the user to close the file, then try again.")
+ORIGINAL_REASON = (
+    "{name} existed before this conversation and may be the only copy of what the user received. Keep it and write "
+    "the result to a new file such as {suggest}. If the user wants this very file changed, ask them to say so, and "
+    "then write it.")
+DOCX_REASON = (
+    "{name} was written by {creator} and last saved by {last}. If it is not the user's own document, make your "
+    "changes as tracked changes, or write them as a list in a separate file, so its owner can see and reject them. "
+    "If it is the user's own, run the same step again; this stops it only once.")
+PARTIAL_HINT = (
+    "This read was cut short (PARTIAL view): you saw only the start of the file. Do not state totals, counts or "
+    "patterns from it. Compute them over the whole file with a script, and say how many rows it read.")
+COLOR_INSTRUCTION = (
+    "This request refers to cell colors. A CSV or pandas read drops fill colors, so read them with openpyxl "
+    "(cell.fill.fgColor), say how many rows have each color, and suggest a column that records what the color "
+    "means, such as a status column, so the meaning survives.")
+ROUNDING_REASON = (
+    "This script writes a spreadsheet and uses round() or float(). For money, float sums drift and round() rounds "
+    "half to even, so totals can differ by a won from the user's accounting software. Use decimal.Decimal with the "
+    "user's rounding rule (truncate, round half up or round up, and the unit) as written in their instruction file; "
+    "if none is written, ask the user once and suggest saving the rule there. Say which rule you used. If no money "
+    "is involved, run the same command again; this stops it only once.")
+READER_INSTRUCTION = (
+    "Before drafting, write one line with the reader you have in mind, what the document is for and its length. If "
+    "this folder has a similar earlier document, read it first and follow its shape.")
+FRESH_EYES_INSTRUCTION = (
+    "Before this goes out, have it read once with fresh eyes. In Claude Code, start a read-only helper (a subagent) "
+    "that reads the draft as the person who will receive it and reports only what is unclear, misleading, "
+    "unsupported or without an owner; in Codex, reread it yourself as that person. Show the user those points, not "
+    "a rewrite.")
 FRESH_EXAMPLE = (
     "The user has corrected you twice in a row. Before you try again, ask for one concrete wrong item (a row, a cell "
     "or a sentence) and the value they expect, unless this message already gives one.")
@@ -273,6 +330,58 @@ BASICS = (
           "routine is called by name, follow it and ask for missing inputs.", "",
           plain="Say \"save this as a routine\" and Claude writes the steps of the job to a file; next month, call it by "
                 "name and Claude does them in the same order."),
+    Entry("change-receipt", "hook", "verification", "setting", UNNAMED_CHANGES,
+          "At the end of a turn whose edit tools changed files, send the reply back once when it names none of them, "
+          "asking where each changed, before and after, and how many places.", "",
+          plain="After Claude changes files, it tells you which files, where in them, and what they were before and "
+                "after, like a receipt."),
+    Entry("cite-law", "rule", "verification", "setting", LAW_QUESTIONS,
+          "With a request about tax or law, tell Claude to give a source and a date for each rule it states, or to "
+          "say it has not verified it.", LAW_INSTRUCTION,
+          plain="When you ask about tax law, deductions or deadlines, Claude names its source and the date for each "
+                "rule, or says it has not checked it."),
+    Entry("scan-totals", "hook", "verification", "setting", SCAN_READS,
+          "After Claude reads a PDF or an image, tell it to compare the numbers it takes from it with the printed "
+          "total and to list values to check.", "",
+          plain="When Claude reads numbers from a scan or a photo, it checks them against the total printed on it "
+                "and lists the ones you should look at."),
+    Entry("excel-open", "hook", "safety", "safety", OPEN_FILES,
+          "Stop a write to an office file that another program has open (a ~$ lock file beside it) and ask the "
+          "user to close it.", "",
+          plain="Claude does not write to a file you have open in Excel or Word; it asks you to close it first."),
+    Entry("keep-originals", "hook", "safety", "safety", ORIGINAL_WRITES,
+          "Stop a write over a spreadsheet older than the conversation and have the result go to a new dated file; "
+          "before the first change to someone else's Word document, ask for tracked changes.", "",
+          plain="A spreadsheet you received stays as it was, and the result goes into a new file with the date. "
+                "Someone else's Word document is changed with tracked changes."),
+    Entry("whole-file", "hook", "verification", "setting", PARTIAL_READS,
+          "When a read was cut short with a PARTIAL view notice, tell Claude to compute over the whole file and "
+          "say how many rows it read.", "",
+          plain="When a file is too big to read at once, Claude computes totals over the whole file instead of the "
+                "part it saw."),
+    Entry("color-meaning", "rule", "verification", "setting", COLOR_REQUESTS,
+          "With a spreadsheet request about cell colors, tell Claude to read the fills, count the rows and suggest "
+          "a column for what the color means.", COLOR_INSTRUCTION,
+          plain="When you point to colored cells, Claude finds them in the file and suggests a column that keeps "
+                "what the color means."),
+    Entry("money-rounding", "hook", "verification", "setting", FLOAT_MONEY,
+          "Stop once a script that writes a spreadsheet with round() or float(), and ask for Decimal with the "
+          "user's rounding rule.", "",
+          plain="Claude calculates amounts with your rounding rule, so totals match your accounting program to the "
+                "won."),
+    Entry("pdf-tools", "hook", "context", "setting", LONG_PDFS,
+          "Once a day, at a session start in a folder with a PDF over 10 pages and no pdftoppm, say what to install.",
+          "", plain="When a folder has a long PDF that Claude cannot read in parts yet, you are told what to install."),
+    Entry("reader-first", "rule", "communication", "setting", DOC_REQUESTS,
+          "With a request to draft a document, tell Claude to state the reader, the purpose and the length first, "
+          "and to follow a similar document in the folder.", READER_INSTRUCTION,
+          plain="Before drafting a document, Claude says in one line who it is for, what it is for and how long it "
+                "will be."),
+    Entry("fresh-eyes", "skill", "verification", "setting", SEND_CHECKS,
+          "Before something goes out, have a read-only helper read it as its reader and report only what is unclear "
+          "or misleading.", FRESH_EYES_INSTRUCTION,
+          plain="Before you send something, a fresh reader looks it over and points out only what is unclear or "
+                "could be misread."),
     Entry("standing-rules", "hook", "context", "setting", REPEATED_RULES,
           "Keep a hash of each standing instruction's shape per conversation, never the text; when one typed in three "
           "or more conversations here comes again, tell Claude to suggest a line for the folder's instruction file.", "",
@@ -339,6 +448,8 @@ CLAUDE_ONLY = ("subagent-questions", "subagent-readonly")
 EVERYWHERE = frozenset(entry.id for entry in PIECES if entry.everywhere)
 # Pieces whose catalog list row shows what they recorded: how often their instruction went to Claude.
 RECORDED = (REPEATED, ABOUT_ME, "restate-goal", "samples-first", "brief-first", "work-folder", "fresh-start",
+            "change-receipt", "cite-law", "scan-totals", "whole-file", "color-meaning", "money-rounding", "pdf-tools",
+            "reader-first", "fresh-eyes",
             "wait-alerts", "routines", "standing-rules")
 # Pieces with an observe mode (record only, the default) and a block mode the user turns on.
 MODAL = ("unbacked-claims",)
@@ -581,7 +692,7 @@ def offer(db, scope, session, agent="claude"):
     if not db.execute("SELECT 1 FROM metadata WHERE key='welcomed'").fetchone():
         db.execute("INSERT INTO metadata VALUES('welcomed', ?)", (time.time(),))
         greeting = texts.welcome(lang, agent)
-    text = "\n\n".join(filter(None, (greeting, folder_line(db, scope, lang, agent),
+    text = "\n\n".join(filter(None, (greeting, folder_line(db, scope, lang, agent), pdf_line(db, scope, lang),
                                       _offer(db, scope, session, lang, agent))))
     return {"systemMessage": text} if text else None
 
@@ -598,6 +709,34 @@ def folder_line(db, scope, lang, agent):
     db.execute("INSERT OR REPLACE INTO metadata VALUES('work-folder-day', ?)", (today,))
     record(db, scope, "work-folder", "shown")
     return texts.work_folder(lang, agent)
+
+
+def pdf_line(db, scope, lang):
+    """pdf-tools: one line a day at a session start where a long PDF waits and pdftoppm is missing."""
+    today = time.time() // DAY
+    key = "pdf-tools-day:" + scope
+    on = db.execute("SELECT 1 FROM catalog_choices WHERE project=? AND piece='pdf-tools' AND enabled=1", (scope,)).fetchone()
+    if not on or not db.execute("SELECT 1 FROM catalog_signals WHERE project=? AND signal=?", (scope, LONG_PDFS)).fetchone():
+        return None
+    shown = db.execute("SELECT value FROM metadata WHERE key=?", (key,)).fetchone()
+    if (shown and shown[0] == today) or not workfiles.pdftoppm_missing():
+        return None
+    db.execute("INSERT OR REPLACE INTO metadata VALUES(?,?)", (key, today))
+    record(db, scope, "pdf-tools", "shown")
+    return texts.pdf_tools(lang)
+
+
+def note_long_pdfs(db, scope, files):
+    """pdf-tools' evidence, from the daily look at a folder: its PDFs over LONG_PDF pages while pdftoppm is
+    missing. Replaced each day, so installing it clears the signal."""
+    count = sum(1 for path in files if Path(path).suffix.lower() == ".pdf"
+                and (workfiles.pdf_pages(path) or 0) > workfiles.LONG_PDF) if workfiles.pdftoppm_missing() else 0
+    db.execute("DELETE FROM catalog_signals WHERE project=? AND signal=?", (scope, LONG_PDFS))
+    db.execute("DELETE FROM catalog_evidence WHERE project=? AND signal=?", (scope, LONG_PDFS))
+    if count:
+        db.execute("INSERT INTO catalog_signals VALUES(?,?)", (scope, LONG_PDFS))
+        db.execute("INSERT INTO catalog_evidence VALUES(?,?,?,?)", (scope, LONG_PDFS, count, time.time()))
+    return count
 
 
 def session_started(db, event):
@@ -923,10 +1062,22 @@ def operational_signals(db, scope, event):
             matches.append(BULK)
         if draft_request(prompt):
             matches.append(DRAFTING)
+        if workfiles.LAW.search(prompt):
+            matches.append(LAW_QUESTIONS)
+        if workfiles.COLOR.search(prompt) and SHEET_WORDS.search(prompt):
+            matches.append(COLOR_REQUESTS)
+        if workfiles.DOCUMENT.search(prompt):
+            matches.append(DOC_REQUESTS)
+        if workfiles.SEND_CHECK.search(prompt):
+            matches.append(SEND_CHECKS)
     elif name == "PostToolUse":
         path = (event.get("tool_input") or {}).get("file_path") or ""
         if Path(path).suffix.lower() in sheets.SUFFIXES:
             matches.append("spreadsheets")
+        if tool == "Read" and Path(path).suffix.lower() in workfiles.SCANS:
+            matches.append(SCAN_READS)
+        if tool == "Read" and partial_read(event):
+            matches.append(PARTIAL_READS)
     elif name == "Stop":
         count_terms(db, scope, event.get("last_assistant_message") or "")
     if not matches:
@@ -989,7 +1140,11 @@ def calls_for(piece, prompt):
     cue = {"commit-review": lambda: workflows.COMMIT.search(prompt), "investigation": lambda: workflows.BUG.search(prompt),
            "restate-goal": lambda: short_request(prompt), "samples-first": lambda: bulk_request(prompt),
            "brief-first": lambda: draft_request(prompt), ABOUT_ME: lambda: ABOUT_ME_ASK.search(prompt),
-           "routines": lambda: habits.SAVE_ROUTINE.search(prompt) or habits.RUN_ROUTINE.search(prompt)}.get(piece)
+           "routines": lambda: habits.SAVE_ROUTINE.search(prompt) or habits.RUN_ROUTINE.search(prompt),
+           "cite-law": lambda: workfiles.LAW.search(prompt),
+           "color-meaning": lambda: workfiles.COLOR.search(prompt) and SHEET_WORDS.search(prompt),
+           "reader-first": lambda: workfiles.DOCUMENT.search(prompt),
+           "fresh-eyes": lambda: workfiles.SEND_CHECK.search(prompt)}.get(piece)
     return bool(cue and cue())
 
 
@@ -1032,7 +1187,10 @@ def track_session(db, scope, sid, event):
         workflows.put(db, scope, sid, "habits", state)
         return state
     prompt = event.get("prompt") or ""
+    state.setdefault("since", now)   # files older than this were here before the conversation
+    state["overwrite"] = bool(workfiles.OVERWRITE.search(prompt))   # this message asks to change a file in place
     if texts.reply_kind(prompt.strip()):
+        workflows.put(db, scope, sid, "habits", state)
         return None   # an answer to an offer is not part of the work
     stopped = state.pop("stopped", None)
     if stopped and now - stopped > SLOW_REPLY:
@@ -1048,6 +1206,100 @@ def track_session(db, scope, sid, event):
         bump(db, scope, PERIOD_STEPS, at_least=ROUTINE_SESSIONS)
     workflows.put(db, scope, sid, "habits", state)
     return state
+
+
+def partial_read(event):
+    response = event.get("tool_response")
+    text = response if isinstance(response, str) else json.dumps(response, ensure_ascii=False, default=str)
+    return workfiles.PARTIAL in (text or "")
+
+
+def write_targets(event):
+    """The files a tool call writes: an edit tool's file, or the paths a command passes to to_excel, to_csv
+    or save. A path held in a variable is not seen, so nothing is stopped for it."""
+    tool = event.get("tool_name")
+    data = event.get("tool_input") or {}
+    cwd = Path(event.get("cwd") or ".")
+    if tool in protection.EDIT_TOOLS:
+        path = data.get("file_path") or data.get("notebook_path")
+        return [cwd / path] if path else []
+    if tool != "Bash":
+        return []
+    command = data.get("command") or ""
+    targets = [m.group(2) for m in re.finditer(r"""(?:to_excel|to_csv|\.save)\(\s*(?:path\s*=\s*)?(['"])(.+?)\1""", command)]
+    return [p if p.is_absolute() else cwd / p for p in (Path(t).expanduser() for t in targets)]
+
+
+def work_facts(db, scope, sid, event):
+    """What a tool call is about to do to work files: office files held open by another program, a
+    spreadsheet or Word document older than the conversation, and money rounded with float."""
+    tool = event.get("tool_name")
+    if tool not in protection.EDIT_TOOLS and tool != "Bash":
+        return {}
+    command = (event.get("tool_input") or {}).get("command") or ""
+    targets = write_targets(event)   # only writes: reading a file someone has open is fine
+    office = [p for p in targets if p.suffix.lower() in workfiles.OFFICE]
+    state = workflows.get(db, scope, sid, "habits") or {}
+    since = state.get("since")
+    older = [p for p in targets if since and p.exists() and p.stat().st_mtime < since]
+    return {"open": [(p, lock) for p in office for lock in [workfiles.held_open(p)] if lock],
+            "originals": [p for p in older if p.suffix.lower() in workfiles.SHEETS],
+            "documents": [p for p in older if p.suffix.lower() == ".docx"],
+            "overwrite": bool(state.get("overwrite")),
+            "float_money": tool == "Bash" and bool(workfiles.WRITES_SHEET.search(command)
+                                                   and workfiles.FLOAT_MONEY.search(command))}
+
+
+def count_work_facts(db, scope, facts):
+    for key, signal in (("open", OPEN_FILES), ("originals", ORIGINAL_WRITES), ("documents", ORIGINAL_WRITES),
+                        ("float_money", FLOAT_MONEY)):
+        if facts.get(key):
+            bump(db, scope, signal)
+
+
+def once(db, scope, sid, key, item):
+    """Whether this is the first time in the conversation for `item`, remembering it."""
+    seen = workflows.get(db, scope, sid, key) or []
+    if item in seen:
+        return False
+    workflows.put(db, scope, sid, key, seen + [item])
+    return True
+
+
+def work_denial(db, scope, sid, piece, facts):
+    """A result piece's reason to stop this tool call, or None."""
+    if piece == "excel-open" and facts.get("open"):
+        path, lock = facts["open"][0]
+        return OPEN_REASON.format(name=path.name, lock=lock.name)
+    if piece == "keep-originals":
+        if facts.get("originals") and not facts.get("overwrite"):
+            path = facts["originals"][0]
+            return ORIGINAL_REASON.format(name=path.name,
+                                          suggest=workfiles.renamed(path, time.strftime("%Y%m%d")).name)
+        for path in facts.get("documents", []):
+            if once(db, scope, sid, "docx-asked", str(path)):
+                creator, last = workfiles.docx_people(path)
+                return DOCX_REASON.format(name=path.name, creator=creator or "someone unknown",
+                                          last=last or "someone unknown")
+    if piece == "money-rounding" and facts.get("float_money") and once(db, scope, sid, "rounding-asked", "script"):
+        return ROUNDING_REASON
+    return None
+
+
+def receipt_reason(db, scope, sid, event):
+    """change-receipt: the reason to send a finished reply back once, when the turn's edit tools changed
+    files and the reply names none of them or gives no number."""
+    if event.get("stop_hook_active"):
+        return None
+    changed = workflows.get(db, scope, sid, "turn-edits") or []
+    reply = event.get("last_assistant_message") or ""
+    if not changed or not reply:
+        return None
+    names = {Path(p).name for p in changed} | {Path(p).stem for p in changed}
+    if any(name and name in reply for name in names) and re.search(r"\d", reply):
+        return None
+    shown = ", ".join(sorted({Path(p).name for p in changed})[:5])
+    return RECEIPT_REASON.format(files=shown)
 
 
 def fresh_hint(db, state, prompt):
@@ -1287,6 +1539,9 @@ def dispatch(db, event, skip=(), agent="claude"):
         if name == "UserPromptSubmit" or (name == "PostToolUse" and tool in protection.EDIT_TOOLS):
             quietly(count_turn_edits, db, scope, sid, event)
         habit = quietly(track_session, db, scope, sid, event) if name in ("UserPromptSubmit", "Stop") else None
+        receipt = quietly(receipt_reason, db, scope, sid, event) if name == "Stop" else None
+        if receipt:
+            quietly(bump, db, scope, UNNAMED_CHANGES)
     finally:
         if quick:
             db.execute("PRAGMA busy_timeout = 10000")
@@ -1306,7 +1561,15 @@ def dispatch(db, event, skip=(), agent="claude"):
         "SELECT DISTINCT piece FROM catalog_choices WHERE enabled=1"))
     active = [p for p in sorted(enabled) if p in ENTRIES and p not in skip]
     if name == "PreToolUse":
-        return _before_tool(db, scope, sid, event, active)
+        db.execute("PRAGMA busy_timeout = 200")   # a protection decides now: a busy registry costs the count
+        try:
+            facts = quietly(work_facts, db, scope, sid, event) or {}
+            quietly(count_work_facts, db, scope, facts)
+            stops = {piece: quietly(work_denial, db, scope, sid, piece, facts) for piece in active
+                     if piece in ("excel-open", "keep-originals", "money-rounding")}
+        finally:
+            db.execute("PRAGMA busy_timeout = 10000")
+        return _before_tool(db, scope, sid, event, active, stops)
     hints = []
     if name == "UserPromptSubmit" and "send-guard" in active:
         # First: a later piece's failure must not leave the previous prompt's send approval standing.
@@ -1326,6 +1589,11 @@ def dispatch(db, event, skip=(), agent="claude"):
             elif value:
                 record(db, scope, piece, "block")
                 return {"decision": "block", "reason": value}
+            continue
+        if piece == "change-receipt" and name == "Stop":
+            if receipt:
+                record(db, scope, piece, "block")
+                return {"decision": "block", "reason": receipt}
             continue
         if piece == "unbacked-claims" and name == "Stop":
             mode = db.execute("SELECT mode FROM catalog_modes WHERE project=? AND piece=?", (scope, piece)).fetchone()
@@ -1358,6 +1626,17 @@ def dispatch(db, event, skip=(), agent="claude"):
                 if name == "PreCompact":
                     return hint
                 hints.append(hint)
+        if name == "PostToolUse" and tool == "Read" and piece in ("scan-totals", "whole-file"):
+            path = (event.get("tool_input") or {}).get("file_path") or ""
+            turn = (habit or workflows.get(db, scope, sid, "habits") or {}).get("prompts", 0)
+            if (piece == "scan-totals" and Path(path).suffix.lower() in workfiles.SCANS
+                    and quietly(once, db, scope, sid, "scan-hinted", turn)):
+                hints.append(SCAN_HINT)
+                record(db, scope, piece, "shown")
+            if piece == "whole-file" and partial_read(event):
+                hints.append(PARTIAL_HINT)
+                record(db, scope, piece, "shown")
+            continue
         if name == "PostToolUse" and piece == "spreadsheet-check":
             hint = quietly(sheet_check, db, scope, sid, event)
             if hint:
@@ -1404,6 +1683,8 @@ def dispatch(db, event, skip=(), agent="claude"):
                 if hint:
                     hints.append(hint)
                 continue
+            if piece == "reader-first" and "brief-first" in active and draft_request(prompt):
+                continue   # brief-first asks who reads it, and more
             if calls_for(piece, prompt) and assigned(db, scope, entry, sid):
                 if piece == "commit-review":
                     hint = workflows.commit_review(scope)
@@ -1428,7 +1709,7 @@ def dispatch(db, event, skip=(), agent="claude"):
         return {"hookSpecificOutput": {"hookEventName": name, "additionalContext": "\n".join(hints)}}
 
 
-def _before_tool(db, scope, sid, event, active):
+def _before_tool(db, scope, sid, event, active, stops=None):
     """PreToolUse: every protection decides first and the first denial returns, its record written
     when the database allows; file-history copies an edit target only for a call that goes ahead."""
     tool = event.get("tool_name")
@@ -1448,9 +1729,15 @@ def _before_tool(db, scope, sid, event, active):
             reason = protection.protected_write(event, scope)
         if piece == "send-guard":
             reason = outbound.check(db, scope, sid, tool)
+            if reason and "fresh-eyes" in active:
+                reason += " " + FRESH_EYES_INSTRUCTION
+        if (stops or {}).get(piece):
+            reason = stops[piece]
         if reason:
             db.execute("PRAGMA busy_timeout = 1000")   # the denial must not wait long on its record
             quietly(record, db, scope, piece, "block")
+            if piece == "send-guard":
+                quietly(bump, db, scope, SEND_CHECKS)   # fresh-eyes' evidence: a send held before a check
             return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                            "permissionDecisionReason": reason}}
     if tool in protection.EDIT_TOOLS and "file-history" in active:

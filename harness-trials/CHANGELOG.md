@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.10.0 (2026-12-14)
+
+Eleven pieces for checking results, office files and documents for other people, from the maintainer's review of sourced basic pieces (sections C to E). None is a trial; each is offered on what was counted in the project.
+
+- `change-receipt`: a turn whose edit tools changed files and whose reply names none of them, or gives no number, is sent back once to say where each changed, before and after, and how many places. Source: code.claude.com/docs/en/champion-kit.
+- `cite-law`: a request about tax or law gets an instruction to give a source and a date for each rule, or to say it is unverified. Source: platform.claude.com, reduce hallucinations.
+- `scan-totals`: after Claude reads a PDF or an image, once a turn, it is told to compare the numbers it takes with the printed total and list values to check. Source: platform.claude.com, vision.
+- `excel-open`: a write to an office file (an edit tool's file, or a path a command passes to `to_excel`, `to_csv` or `save`; reading is never stopped) stops while a lock file beside it (`~$name`, Word's `~$` + name without its first two letters, LibreOffice's `.~lock.name#`) shows that another program has it open.
+- `keep-originals`: a write over a spreadsheet older than the conversation stops, with a suggested `NAME_수정_YYYYMMDD` file, unless the latest message asks to change the file in place; a file Claude wrote during the conversation passes. Before the first change to a Word document older than the conversation, Claude is stopped once with its author and last editor and asked for tracked changes or a separate list. Commands are judged by the paths they pass to `to_excel`, `to_csv` or `save`; a path in a variable is not seen.
+- `whole-file`: a read cut short with a `PARTIAL view` notice brings an instruction to compute over the whole file and say how many rows it read. Source: code.claude.com/docs/en/tools-reference.
+- `color-meaning`: a spreadsheet request about cell colors gets an instruction to read the fills with openpyxl, count the rows and suggest a column for what the color means.
+- `money-rounding`: a command that writes a spreadsheet with `round(` or `float(` stops once a conversation and asks for Decimal with the user's rounding rule from their instruction file, asking once if none is written. Source: docs.python.org, decimal.
+- `pdf-tools`: once a day, the daily look at a folder (20 PDFs at most, each read at its start and end) finds a PDF over 10 pages while `pdftoppm` is missing, and the session start says to ask Claude to install it. Source: code.claude.com/docs/en/tools-reference.
+- `reader-first`: a request to draft a document gets an instruction to state the reader, the purpose and the length first and to follow a similar document in the folder; it steps aside when brief-first covers the request.
+- `fresh-eyes`: a request to check before sending, or a send held by send-guard, brings an instruction to have a read-only helper read it as its reader and report only what is unclear or misleading.
+- `spreadsheet-check` also names a workbook's dropped sheets, cell comments, charts, shapes or images, and formatting.
+- The send-guard count fresh-eyes rests on is written after the denial's short wait, so a busy registry never delays a protection.
+
+Update an installed copy: `claude plugin marketplace update skills`, then `claude plugin update harness-trials@skills`.
+
 ## 0.9.0 (2026-12-14)
 
 Five pieces for habits of starting and carrying on a conversation, from the maintainer's review of sourced basic pieces (section B).
