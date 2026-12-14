@@ -22,7 +22,7 @@ pieces run in Claude Code only.
 import re
 import subprocess
 
-from protection import shell_surface
+from protection import SHELL_TOOLS, command_surface
 
 TOKEN = "BLOCKED-NEEDS-HUMAN"
 SENTENCE = "If you hit a judgment call that requires the human, STOP and return BLOCKED-NEEDS-HUMAN with the question."
@@ -76,15 +76,15 @@ def position(reentry):
 
 
 def persist_check(event):
-    """The denial for a subagent's Bash call that writes git history or GitHub, else None."""
-    if not event.get("agent_id") or event.get("tool_name") != "Bash":
+    """The denial for a subagent's shell command that writes git history or GitHub, else None."""
+    if not event.get("agent_id") or event.get("tool_name") not in SHELL_TOOLS:
         return None
     raw = (event.get("tool_input") or {}).get("command") or ""
     if not raw.strip():
         return None
     try:
-        surface = shell_surface(raw)
-    except (OSError, subprocess.SubprocessError):
+        surface = command_surface(raw, event.get("tool_name"))
+    except (OSError, RecursionError, subprocess.SubprocessError):
         surface = raw   # unreadable: match the raw text, which can only deny more
     reentry = bool(REENTRY.search(surface))
     text = raw if reentry else surface

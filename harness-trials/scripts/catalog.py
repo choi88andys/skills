@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import sqlite3
 import subprocess
 import sys
@@ -1044,7 +1045,7 @@ def operational_signals(db, scope, event):
         matches.append("compact")
     elif name == "PreToolUse" and tool == "Agent":
         matches.append("subagents")   # the subagent pieces are offered once this project uses one
-    elif name == "PreToolUse" and tool == "Bash":
+    elif name == "PreToolUse" and tool in protection.SHELL_TOOLS:
         matches.append("commands")    # dangerous-command is offered once Claude runs commands here
     elif name == "UserPromptSubmit":
         texts.remember(db, prompt)
@@ -1223,18 +1224,42 @@ def write_targets(event):
     if tool in protection.EDIT_TOOLS:
         path = data.get("file_path") or data.get("notebook_path")
         return [cwd / path] if path else []
-    if tool != "Bash":
+    if tool not in protection.SHELL_TOOLS:
         return []
     command = data.get("command") or ""
     targets = [m.group(2) for m in re.finditer(r"""(?:to_excel|to_csv|\.save)\(\s*(?:path\s*=\s*)?(['"])(.+?)\1""", command)]
+    if tool == "PowerShell":
+        targets += powershell_writes(command)
     return [p if p.is_absolute() else cwd / p for p in (Path(t).expanduser() for t in targets)]
+
+
+# PowerShell's own ways to write a table or text file. Every bare word in such a cmdlet's arguments
+# counts, named (-Path, -FilePath) or positional; one that is no file is dropped by its suffix later.
+PS_WRITE = re.compile(r"(?:^|[\s;|({])(?:export-csv|epcsv|export-excel|out-file|set-content|add-content)\s([^;|\n]*)",
+                      re.I)
+
+
+def powershell_writes(command):
+    found = []
+    for match in PS_WRITE.finditer(command):
+        try:
+            words = shlex.split(match.group(1), posix=False)   # backslashes stay path separators
+        except ValueError:
+            continue
+        for word in words:
+            if word.startswith("-"):
+                word = word.partition(":")[2]   # -Path:report.csv names its value after the colon
+            word = word.strip(protection.SINGLE_QUOTES + protection.DOUBLE_QUOTES)
+            if word and not word.startswith("$"):   # a path in a variable is not seen
+                found.append(word.replace("\\", "/"))   # PowerShell takes either separator on every system
+    return found
 
 
 def work_facts(db, scope, sid, event):
     """What a tool call is about to do to work files: office files held open by another program, a
     spreadsheet or Word document older than the conversation, and money rounded with float."""
     tool = event.get("tool_name")
-    if tool not in protection.EDIT_TOOLS and tool != "Bash":
+    if tool not in protection.EDIT_TOOLS and tool not in protection.SHELL_TOOLS:
         return {}
     command = (event.get("tool_input") or {}).get("command") or ""
     targets = write_targets(event)   # only writes: reading a file someone has open is fine
@@ -1246,7 +1271,7 @@ def work_facts(db, scope, sid, event):
             "originals": [p for p in older if p.suffix.lower() in workfiles.SHEETS],
             "documents": [p for p in older if p.suffix.lower() == ".docx"],
             "overwrite": bool(state.get("overwrite")),
-            "float_money": tool == "Bash" and bool(workfiles.WRITES_SHEET.search(command)
+            "float_money": tool in protection.SHELL_TOOLS and bool(workfiles.WRITES_SHEET.search(command)
                                                    and workfiles.FLOAT_MONEY.search(command))}
 
 
@@ -1449,7 +1474,7 @@ def sheet_check(db, scope, sid, event):
         path = data.get("file_path") or data.get("notebook_path")
         if path and Path(path).suffix.lower() in sheets.SUFFIXES:
             targets.append(Path(event.get("cwd") or scope) / path)
-    elif tool == "Bash":
+    elif tool in protection.SHELL_TOOLS:
         # No baseline: the folder proved too large to scan within budget, so skip the walk.
         baseline = workflows.get(db, scope, sid, "sheet-baseline")
         if baseline is None:
@@ -1473,7 +1498,7 @@ def sheet_check(db, scope, sid, event):
         found = sheets.findings(relative, after, before)
         lines += ["  - " + sentence for _, sentence in found]
         kinds += ["found:" + kind for kind, _ in found] or ["checked"]
-    if tool == "Bash":
+    if tool in protection.SHELL_TOOLS:
         workflows.put(db, scope, sid, "sheet-baseline", baseline_now)
     for kind in kinds:
         record(db, scope, "spreadsheet-check", kind)
@@ -1547,7 +1572,7 @@ def dispatch(db, event, skip=(), agent="claude"):
             db.execute("PRAGMA busy_timeout = 10000")
     rule = quietly(remember_rule, db, scope, sid, event.get("prompt") or "") if name == "UserPromptSubmit" else None
     repeat = None
-    if name == "PostToolUse" and tool == "Bash":
+    if name == "PostToolUse" and tool in protection.SHELL_TOOLS:
         # Counted in every project, piece on or not: a registry busy with file-history's copy costs this
         # count, never a wait of the connection's 10 seconds after each long command.
         db.execute("PRAGMA busy_timeout = 200")
@@ -1721,9 +1746,9 @@ def _before_tool(db, scope, sid, event, active, stops=None):
                 quietly(record, db, scope, piece, "appended")
                 return result   # no other piece judges an Agent call
             continue
-        if tool == "Bash" and piece in ("secret-before-push", "dangerous-command", "main-checkout"):
-            reason = protection.bash_check(piece, event)
-        if tool == "Bash" and piece == "subagent-readonly":
+        if tool in protection.SHELL_TOOLS and piece in ("secret-before-push", "dangerous-command", "main-checkout"):
+            reason = protection.shell_check(piece, event)
+        if tool in protection.SHELL_TOOLS and piece == "subagent-readonly":
             reason = subagents.persist_check(event)
         if tool in protection.EDIT_TOOLS and piece == "protected-write":
             reason = protection.protected_write(event, scope)
