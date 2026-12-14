@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from test_trials import trials
@@ -74,6 +75,21 @@ class PieceTest(unittest.TestCase):
             self.assertEqual(self.bash(cmd)["hookSpecificOutput"]["permissionDecision"], "deny")
         self.assertIsNone(self.bash('git commit -m "explain git reset --hard"'))
         self.assertIsNone(self.bash("git status"))
+
+    def test_delete_names_the_way_out(self):
+        self.enable("dangerous-command")
+
+        def reason(cmd, found):
+            tools = SimpleNamespace(which=lambda name: "/usr/bin/" + name if name in found else None)
+            with patch.object(protection, "shutil", tools):
+                return self.bash(cmd)["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("(trash <path>)", reason("rm -rf draft", {"trash", "gio"}))
+        self.assertIn("(gio trash <path>)", reason("rm draft.txt", {"gio"}))
+        self.assertIn("unique name", reason("find . -name '*.tmp' -delete", {"trash"}))
+        without = reason("bash -c 'rm -rf draft'", set())
+        self.assertIn("cannot be undone", without)
+        self.assertNotIn("Trash", without)
+        self.assertIn("recoverable operation", reason("git reset --hard && rm -rf draft", {"trash"}))
 
     def test_branch_guards(self):
         self.enable("protected-write")
