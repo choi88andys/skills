@@ -6,7 +6,7 @@ Find out whether an optional Claude Code hook helps on your machine. Each trial 
 
 ## Install
 
-Open Claude Code in a project on macOS, Linux or Windows with Python 3.9 or later. On Windows install Git for Windows too: Claude Code runs this plugin's hooks in Git Bash, and `scripts/run.sh` starts the plugin with `py -3` or `python` there, because `python3` is often the Microsoft Store shortcut. Run these two commands in the Claude Code prompt:
+Open Claude Code in a project on macOS, Linux or Windows with Python 3.9 or later. On Windows install Git for Windows too: Claude Code runs this plugin's hooks in Git Bash, and `scripts/run.sh` starts the plugin with `py -3` or `python` there, because `python3` is often the Microsoft Store shortcut. Claude's own commands there mostly go through Claude Code's PowerShell tool, and the pieces read them as they read Bash commands. Run these two commands in the Claude Code prompt:
 
 ```text
 /plugin marketplace add choi88andys/skills

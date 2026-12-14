@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.10.1 (2026-12-14)
+
+Claude Code on Windows routes shell commands through its PowerShell tool wherever that tool is on (a claude.ai or Console account, Git Bash installed or not), and a hook that matches only Bash never fires there (code.claude.com/docs/en/hooks, PowerShell tool input). The plugin's hooks matched only Bash, so no piece that reads commands saw a command on such a computer.
+
+- The `PreToolUse` and `PostToolUseFailure` hooks match the PowerShell tool too. Every piece that reads commands reads PowerShell commands: `dangerous-command`, `secret-before-push`, `main-checkout`, `subagent-readonly`, `excel-open`, `keep-originals`, `money-rounding`, `spreadsheet-check`, `repeated-commands`, `unbacked-claims`, `test-outcomes` and `compaction-checkpoint`.
+- A PowerShell command is read by a lexer of its own, which needs no Bash. A backslash is a path separator, the backtick escapes, typographic quotes are quotes, comments and here-strings drop out, and `$( )` inside a double-quoted string stays. Read as Bash, `"C:\temp\"` would swallow a delete that follows it into the string.
+- `dangerous-command` stops these PowerShell commands:
+  - `Remove-Item` and its aliases (`ri`, `rm`, `del`, `erase`, `rd`, `rmdir`), and cmd's delete built-ins. A name qualified by its module, called as a string with `&`, split by a backtick or written with a typographic dash counts too;
+  - `Clear-Content` and disk wipes;
+  - a download run with `Invoke-Expression` or a script block, piped or in a later statement, and an encoded command;
+  - an upload with `-InFile` or `-Form`, a body held in a variable, piped input, `Send-MailMessage`, `Start-BitsTransfer`, WebClient's `Upload` methods or `SmtpClient`;
+  - a command nested too deep to read, which fails closed.
+- On Windows the way out the delete stop names is the Recycle Bin, through `Microsoft.VisualBasic.FileIO.FileSystem`. A Bash command that hands text to PowerShell or cmd is judged on that text.
+- `excel-open` and `keep-originals` also read the paths given to `Export-Csv`, `Export-Excel`, `Out-File`, `Set-Content` and `Add-Content`.
+- Not yet run on a Windows PC. The tests feed PowerShell tool events in the documented input shape.
+
 ## 0.10.0 (2026-12-14)
 
 Eleven pieces for checking results, office files and documents for other people, from the maintainer's review of sourced basic pieces (sections C to E). None is a trial; each is offered on what was counted in the project.

@@ -40,6 +40,7 @@ from pathlib import Path
 
 import workflows
 from metrics import _codex_command, _codex_text
+from protection import SHELL_TOOLS
 
 DEFAULTS = Path(__file__).with_name("claims.default.json")
 REPOSITORY = Path(".claude") / "capabilities.json"
@@ -172,7 +173,7 @@ def claude_turn(path, last_message="", wait=None):
         text = [last_message]
     uses = [c for row in rows if row.get("type") == "assistant" for c in _content(row)
             if c.get("type") == "tool_use"]
-    commands = [str((c.get("input") or {}).get("command") or "") for c in uses if c.get("name") == "Bash"]
+    commands = [str((c.get("input") or {}).get("command") or "") for c in uses if c.get("name") in SHELL_TOOLS]
     anchor = (rows[start].get("uuid") or rows[start].get("timestamp") or "") if start >= 0 else ""
     return str(anchor), "\n".join(text), commands, [str(c.get("name") or "") for c in uses]
 
