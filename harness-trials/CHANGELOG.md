@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1 (2026-12-14)
+
+- dangerous-command still stops every `rm` and `find -delete`, and now says the way out: move the files to the Trash (`trash` on macOS, `gio trash` on desktop Linux, named only where the computer has it), and for a temporary folder, create a new one with a unique name instead of clearing an old one. A command that is destructive in another way keeps the general message. Without a way out, a stopped delete came back to the person as a request to run it by hand.
+
+Update an installed copy: `claude plugin marketplace update skills`, then `claude plugin update harness-trials@skills`.
+
 ## 0.6.0 (2026-12-13)
 
 - An offer states what it rests on: what the plugin counted in this project (commands Claude ran, requests to fix something, commits asked for, work handed to a helper, conversations shortened, Excel or CSV work, requests for another explanation, instruction-file findings) or a fact about the folder, then a source or a measurement where one says why the piece helps (file-history, send-guard, spreadsheet-check, Korean for reply-language, subagent-questions). A piece with a counted signal is offered before one offered for a fact about the folder.
