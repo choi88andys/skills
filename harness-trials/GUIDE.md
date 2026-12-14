@@ -72,6 +72,7 @@ A choice belongs to one project folder on this computer.
 - **instruction-change**: Claude is told when its instruction files changed, so it does not keep following old rules.
 - **investigation**: when something is broken, Claude confirms the cause before changing anything, then checks that the problem is gone.
 - **dangerous-command**: a recognized command that would destroy work, or send your files away, is stopped.
+- **repeated-commands**: when Claude types out the same long command in a third conversation, it saves the command as a script file in the folder and runs that from then on. In Claude Code you approve that one script once instead of each long command.
 - **unbacked-claims**: notes a reply that says tests passed, or promises later work, when nothing Claude did backs it.
 
 Other pieces protect code projects that use Git, such as keeping passwords out of shared code. Claude can explain them if you work with Git.

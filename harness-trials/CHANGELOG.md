@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 (2026-12-14)
+
+- New piece `repeated-commands`. A long command (200 characters or more, with a pipe, a chain, a loop, a heredoc or inline code) is kept per session as a hash of its shape, with paths and numbers taken out (quoted text stays, so two commit messages are two commands); its text is never kept. Once a shape ran in three or more sessions of a project within 30 days, the piece is offered there with that count. Once on, each session that runs such a command again tells Claude to save it as a script file in the project, with the changing parts as arguments, and run that from then on. Why: Claude Code runs a command joined with pipes, `&&` or `;` without asking only when every part of it is allowed, while one script approved once stays approved for the project (code.claude.com/docs/en/permissions), and a script runs the same work the same way each time. `catalog list` shows the repeats of the last 30 days and the hints given, with `returned` counting a later session that typed a hinted command out again.
+
+Update an installed copy: `claude plugin marketplace update skills`, then `claude plugin update harness-trials@skills`.
+
 ## 0.6.1 (2026-12-14)
 
 - dangerous-command still stops every `rm` and `find -delete`, and now says the way out: move the files to the Trash (`trash` on macOS, `gio trash` on desktop Linux, named only where the computer has it), and for a temporary folder, create a new one with a unique name instead of clearing an old one. A command that is destructive in another way keeps the general message. Without a way out, a stopped delete came back to the person as a request to run it by hand.
