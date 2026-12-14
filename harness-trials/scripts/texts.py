@@ -38,9 +38,10 @@ NAMES_KO = {
     "restate-goal": "이해한 내용 먼저 말하기",
     "samples-first": "몇 건 먼저 해 보기",
     "brief-first": "쓰기 전에 먼저 묻기",
-    "work-folder": "일 폴더에서 시작하기",
+    "work-folder": "작업 폴더에서 시작하기",
     "fresh-start": "새 대화로 넘어갈 때 알려 주기",
     "wait-alerts": "기다릴 때 알림 받기",
+    "autonomy": "멈추지 않고 일하기",
     "routines": "매달 하는 일을 루틴으로",
     "standing-rules": "반복하는 지시를 파일에 적기",
     "change-receipt": "바꾼 곳을 영수증처럼 말하기",
@@ -53,6 +54,7 @@ NAMES_KO = {
     "money-rounding": "금액은 반올림 규칙대로",
     "pdf-tools": "긴 PDF 읽을 준비",
     "reader-first": "읽을 사람부터 밝히기",
+    "fill-gaps": "자료에 없는 내용은 지어내지 않기",
     "fresh-eyes": "보내기 전에 새 눈으로 읽기",
 }
 PLAIN_KO = {
@@ -90,11 +92,14 @@ PLAIN_KO = {
                      "결과를 보여 드린 뒤 나머지를 계속해요. 이상하면 거기서 멈춰요.",
     "brief-first": "참고 파일 없이 기획서나 PRD를 써 달라고 하면 Claude가 먼저 객관식 질문을 몇 개 해요. "
                    "답은 BRIEF.md에 모아 둬요. 그다음 새 대화에서 그 파일을 보고 써요.",
-    "work-folder": "홈 폴더나 바탕화면에서 대화를 시작하면 일 폴더를 만들자고 한 줄로 알려 드려요. "
-                   "일 폴더에서 시작하면 폴더를 믿어도 되는지 다시 묻지 않아요.",
+    "work-folder": "홈 폴더나 바탕화면에서 대화를 시작하면 작업 폴더를 만들자고 한 줄로 알려 드려요. "
+                   "작업 폴더에서 시작하면 폴더를 믿어도 되는지 다시 묻지 않아요.",
     "fresh-start": "같은 정정이 계속 통하지 않거나 긴 대화에서 다른 일을 시키면 Claude가 새 대화를 권해요. "
                    "이전 대화는 /resume으로 다시 열 수 있어요.",
     "wait-alerts": "Claude가 확인을 기다리거나 답을 마치면 컴퓨터 알림을 보내 드려요. 그동안 다른 프로그램을 써도 돼요.",
+    "autonomy": "Claude가 단계마다 허락을 구하지 않고 일을 이어 가요. 다만 파일을 되살릴 수 없게 지우거나, 시키지 "
+                "않았는데 무언가를 보내려고 하면 그 자리에서 멈춰요. 바뀌기 전 파일도 대부분 30일 동안 보관해서, '되돌려 줘'라고 "
+                "하면 돌려 드려요.",
     "routines": "'루틴으로 저장해 줘'라고 하면 이번 일의 순서를 파일로 적어 둬요. "
                 "다음 달에 그 이름으로 부르면 같은 순서로 해요.",
     "standing-rules": "여러 대화에서 같은 지시를 하면 Claude가 지시 파일에 한 줄로 적어 두자고 해요. "
@@ -112,6 +117,8 @@ PLAIN_KO = {
     "money-rounding": "금액을 계산할 때 정해 둔 반올림 규칙을 써요. 그래서 합계가 회계 프로그램과 원 단위까지 맞아요.",
     "pdf-tools": "긴 PDF를 나눠 읽는 데 필요한 프로그램이 없으면, 무엇을 설치할지 알려 드려요.",
     "reader-first": "문서를 쓰기 전에 Claude가 누가 읽을지, 무엇에 쓸지, 얼마나 길게 쓸지 한 줄로 먼저 말해요.",
+    "fill-gaps": "파일을 주고 문서를 부탁하면, Claude가 파일에 없는 숫자나 날짜, 이름을 지어내지 않게 해요. "
+                 "그런 곳에는 [확인 필요]라고 적고, 대답 끝에 모아서 알려 드려요. 표시가 없는 곳도 보내기 전에 한 번 확인해 주세요.",
     "fresh-eyes": "보내기 전에 새로 읽는 사람이 한 번 훑어보고, 헷갈리거나 오해할 부분만 알려 드려요.",
 }
 TERMS = {
@@ -188,6 +195,10 @@ SEEN = {
     "long-pdfs": ("PDFs here over 10 pages that Claude cannot read in parts yet: {n}.",
                   "이 폴더에 Claude가 아직 나눠 읽지 못하는 10쪽 넘는 PDF가 {n}개 있어요."),
     "doc-requests": ("Requests here to draft a document: {n}.", "이 폴더에서 문서를 써 달라는 요청이 {n}번 있었어요."),
+    "permission-waits": ("In the last 7 days Claude stopped {n} times to wait for your permission.",
+                         "지난 7일 동안 Claude가 허락을 기다리며 멈춘 일이 {n}번 있었어요."),
+    "source-drafts": ("Requests here to write a document from files you named: {n}. This works on such requests.",
+                      "이 폴더에서 파일을 주고 문서를 써 달라고 한 일이 {n}번 있었어요. 이 기능은 그럴 때 작동해요."),
     "send-checks": ("Checks before sending, asked for or held here: {n}.",
                     "이 폴더에서 보내기 전에 확인하거나 보내기를 멈춘 일이 {n}번 있었어요."),
 }
@@ -200,7 +211,7 @@ FACTS = {
     "about-me": ("No note about your work has been saved with this feature yet.", "아직 이 기능으로 적어 둔 내용이 없어요."),
     "non-developer": ("You said you do not write code.", "코드를 쓰지 않는다고 하셨어요."),
     "loose-folder": ("This conversation started outside a work folder, such as the home folder or the Desktop.",
-                     "이번 대화를 일 폴더가 아닌 곳(홈 폴더나 바탕화면 같은)에서 시작했어요."),
+                     "이번 대화를 작업 폴더가 아닌 곳(홈 폴더나 바탕화면 같은)에서 시작했어요."),
 }
 RULE_SEEN = ("{n} places in the instruction files do not follow it.", "지시 파일에서 이 규칙에 맞지 않는 곳이 {n}곳 있어요.")
 LANGUAGE_NAMES = {"ko": ("Korean", "한국어"), "ja": ("Japanese", "일본어"), "zh": ("Chinese", "중국어")}
@@ -267,6 +278,13 @@ REASONS = {
                   "10쪽 넘는 PDF는 나눠 읽는데, 그러려면 pdftoppm이 있어야 해요(Claude Code 문서)."),
     "reader-first": ("Saying how you will use the result helps choose its length, detail and order (OpenAI docs).",
                      "결과를 어디에 쓸지 밝히면 길이와 순서를 맞추기 쉽다고 해요(OpenAI 문서)."),
+    "autonomy": ("Anthropic, which makes Claude, says people approve 93% of permission requests; a request that is "
+                 "nearly always approved filters out few mistakes.",
+                 "Claude를 만든 Anthropic에 따르면, 사람들은 허락 요청의 93%를 그냥 허용한다고 해요. "
+                 "사람들이 거의 다 허용하니, 허락 요청으로는 Claude의 실수를 걸러 내기 어려워요."),
+    "fill-gaps": ("Anthropic, which makes Claude, says that keeping Claude to the material it was given reduces "
+                  "made-up content.",
+                  "Claude를 만든 Anthropic은, 준 자료만 참고하게 하면 지어낸 내용이 줄어든다고 해요."),
     "fresh-eyes": ("A second session is the easiest independent reviewer you can get (Claude Code docs).",
                    "새 대화가 가장 쉽게 얻는 독립된 검토자라고 해요(Claude Code 문서)."),
 }
@@ -373,16 +391,17 @@ def reason(piece, lang):
     return pair[1 if lang == "ko" else 0] if pair else ""
 
 
-def offer(entry, lang, trial, evidence="", step=0):
+def offer(entry, lang, trial, evidence="", step=0, folder=""):
     """An offer: what changes for the person, what it rests on, and the three answers to it. A piece
-    asked once for the computer says so instead of naming the folder."""
+    asked once for the computer says so; in Korean, one for a folder names it, since a person new to
+    the terminal rarely knows which folder it is in (first-reader test, 2026-12-14)."""
     if lang == "ko" and entry.id in PLAIN_KO:
         terms = TERMS["ko"] if trial else ""
         why = f"\n근거: {evidence}" if evidence else ""
-        where = "이 컴퓨터에서" if entry.everywhere else "이 폴더에서"
+        where = "이 컴퓨터에서" if entry.everywhere else (f"이 폴더({folder})에서" if folder else "이 폴더에서")
         return (f"{where} '{NAMES_KO[entry.id]}' 기능을 켤까요? {PLAIN_KO[entry.id]}{terms}{why}\n"
                 f"'네'라고 하면 켜요. '나중에'라고 하면 {WAITS['ko'][step]} 뒤에 다시 물어볼게요. "
-                "다시 묻지 않으려면 '다시 묻지 마'라고 답해 주세요.")
+                "이 제안을 다시 받지 않으려면 '다시 묻지 마세요'라고 답해 주세요.")
     description = entry.plain or (entry.instruction if entry.kind == "check" else entry.check)
     why = f"\nWhy: {evidence}" if evidence else ""
     where = "on this computer" if entry.everywhere else "in this project"
@@ -397,7 +416,7 @@ def _quoted(pieces, lang):
 def later(pieces, step, lang):
     if lang == "ko":
         return (f"{_quoted(pieces, lang)} 기능은 {WAITS['ko'][step]} 뒤에 다시 물어볼게요. "
-                "그때 다시 묻지 않으려면 '다시 묻지 마'라고 답해 주세요.")
+                "그때 이 제안을 다시 받지 않으려면 '다시 묻지 마세요'라고 답해 주세요.")
     return f"{', '.join(pieces)} will be offered again in {WAITS['en'][step]}. Reply never then to stop the offers."
 
 
@@ -450,7 +469,7 @@ def work_folder(lang, agent):
     """work-folder's line at a session start outside a work folder."""
     who = agent_name(agent)
     if lang == "ko":
-        return (f"일 폴더가 아닌 곳에서 시작했어요. 일마다 폴더를 만들어 그 안에서 {who}를 시작하면 "
+        return (f"작업 폴더가 아닌 곳에서 시작했어요. 일마다 폴더를 만들어 그 안에서 {who}를 시작하면 "
                 "폴더를 믿어도 되는지 다시 묻지 않아요. 폴더를 만들어 달라고 하면 도와 드려요.")
     return (f"This conversation started outside a work folder. Start {who} in a folder made for the job and it stops "
             "asking whether to trust the folder. Ask and Claude makes one for you.")

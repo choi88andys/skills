@@ -222,6 +222,15 @@ def answered(db, event):
     return result
 
 
+def first_copy(db, event):
+    """file-history's first copy of a folder where autonomy, not the person, turned it on: in the
+    background at the session start, as answered() starts it, so the first message never waits."""
+    scope = catalog.scope_for(db, event.get("cwd") or Path.cwd())
+    if catalog.first_copy_due(db, scope):
+        db.commit()
+        history.sync_detached(scope)
+
+
 def codex_start(db, event):
     """A Codex session start: the background work runs detached, since Codex waits for its hooks,
     and the welcome or offer comes back as a systemMessage, which Codex shows as a warning line."""
@@ -236,6 +245,7 @@ def codex_start(db, event):
     db.execute("UPDATE catalog_offers SET session=NULL WHERE session=?", (session,))
     catalog.session_started(db, event)
     db.commit()
+    first_copy(db, event)
     return notice(db) or catalog.offer(db, catalog.scope_for(db, event.get("cwd") or Path.cwd()), session, agent="codex")
 
 
@@ -367,6 +377,7 @@ def execute(args, db):
             db.execute("UPDATE proposals SET offered_to=NULL WHERE offered_to=?", (session,))
             catalog.session_started(db, event)
             db.commit()
+            first_copy(db, event)
             return (notice(db) or proposal(db, session) or due_proposal(db, session) or
                     catalog.offer(db, catalog.scope_for(db, event.get("cwd") or Path.cwd()), event.get("session_id"),
                                   agent="claude"))
