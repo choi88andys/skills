@@ -338,7 +338,7 @@ class Offers(Folder):
             self.assertIn("근거: 이 폴더에는 Git 같은 버전 기록이 없어요.", message)
             self.assertIn("Anthropic 문서", message)
             self.assertIn("'나중에'라고 하면 2시간 뒤에", message)
-            self.assertIn("'다시 묻지 마'", message)
+            self.assertIn("'다시 묻지 마세요'", message)
             reply = catalog.answer(self.db, self.scope, "s1", "네")
         self.assertIn("'바뀌기 전 파일 보관' 기능을 켰어요", reply["systemMessage"])
         self.assertIn("turned on: file-history", reply["hookSpecificOutput"]["additionalContext"])

@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.11.0 (2026-12-14)
+
+Two pieces and tips, from the maintainer's answers on the basic-pieces review: the dropped "full permission mode check" became a setting, filling only from supplied sources (E2) came in, and so did the tips list.
+
+- `autonomy`: asked once for the computer, and offered once Claude waited for permission five or more times in seven days. These are the permission prompts left waiting six seconds or more, which the plugin already records. People approve 93% of permission prompts (Anthropic), and someone who cannot read a command approves it unread. When turned on:
+  - The user's Claude Code settings get `permissions.defaultMode: "bypassPermissions"`, since project settings cannot start bypass mode. They also get `skipDangerousModePermissionPrompt: true`: the person's yes to the offer, which says the same in their language, stands in for Claude Code's first-start warning.
+  - On macOS and Linux, Codex's `config.toml` gets `approval_policy = "never"` and `sandbox_mode = "danger-full-access"` at the top. Codex on Windows keeps its sandbox, because the plugin does not run there.
+  - A linked or Git-kept file, an unreadable one, or a Codex permissions profile is left alone, and Claude names it.
+  - While it is on, `dangerous-command` and `send-guard` work in every folder. `file-history` works in every folder without Git, the Desktop and Downloads included, where office files often sit; the home folder, a drive's top and a folder over its copy budget keep each file an edit tool changes. Its first copy of a folder starts in the background at a session start.
+  - Turning it off puts back the replaced values, unless the person changed them since.
+- `fill-gaps`: a request to write a document from named files gets an instruction:
+  - take every fact from those files;
+  - where a number, date, name, owner or decision is missing, write [확인 필요] and list the gaps at the end of the reply;
+  - mark a judgment the files support as an inference, with its source.
+  - Source: platform.claude.com, reduce hallucinations ("External knowledge restriction").
+  - The instruction cuts made-up content without ruling it out, so the offer asks the person to check a document before sending it. A first reader trusted every unmarked line when the copy said it never fills a gap.
+- Tips with `plain-words`: a prompt that shows the moment a feature helps gets one line, each once per conversation:
+  - Esc and /rewind;
+  - plan mode, or with permission prompts off, asking for the plan only;
+  - @ to pick a file;
+  - pasting a screen capture (Alt+V on Windows);
+  - `claude --continue` and /rename, or /resume in Codex;
+  - /btw, /powerup and /tui fullscreen;
+  - a free Mac terminal that marks which conversation waits;
+  - Codex's memories.
+  - Sources: code.claude.com/docs and developers.openai.com/codex.
+- Korean offers, after four first-reader tests of the new ones:
+  - the reply that stops an offer is '다시 묻지 마세요', polite like '네'. It is asked for as "이 제안을 다시 받지 않으려면", so it cannot be read as turning a piece on;
+  - an offer for a folder names the folder;
+  - a folder made for one job is called '작업 폴더', the word people use, instead of '일 폴더'.
+  - The old reply still works.
+
 ## 0.10.1 (2026-12-14)
 
 Claude Code on Windows routes shell commands through its PowerShell tool wherever that tool is on (a claude.ai or Console account, Git Bash installed or not), and a hook that matches only Bash never fires there (code.claude.com/docs/en/hooks, PowerShell tool input). The plugin's hooks matched only Bash, so no piece that reads commands saw a command on such a computer.

@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import about
+import autonomy
 import basic_rules
 import claims
 import environment
@@ -25,6 +26,7 @@ import protection
 import sheets
 import subagents
 import texts
+import tips
 import workfiles
 import workflows
 from runner import DAY, held_out
@@ -185,6 +187,16 @@ FLOAT_MONEY = "float-money"           # a script writing a spreadsheet with roun
 LONG_PDFS = "long-pdfs"               # the folder has a PDF over 10 pages and pdftoppm is missing
 DOC_REQUESTS = "doc-requests"         # a request to draft a document
 SEND_CHECKS = "send-checks"           # a check asked for before sending, or a send held by send-guard
+# Working without permission prompts, and drafts from given files (the owner's "진행해", 2026-12-14 16:29).
+AUTONOMY = "autonomy"
+PERMISSION_WAITS = "permission-waits" # permission prompts on this computer that waited six seconds or more, last 7 days
+SOURCE_DRAFTS = "source-drafts"       # a request to write a document from files named in it
+AUTONOMY_WAITS = 5
+# With no permission prompt left, these are what stop a step that destroys work or sends it away, so
+# they work in every folder while autonomy is on, file-history in every folder without Git: it copies
+# only each edited file where a whole copy would be too large (the home folder, a drive's top, a folder
+# over its budget), so the Desktop and Downloads, where office work often sits, are covered too.
+GUARDS = ("dangerous-command", "send-guard")
 RECEIPT_REASON = (
     "You changed {files} in this turn, but your reply does not say what changed. Before you finish, tell the user "
     "for each file where it changed (the sheet and cells, the section or the lines), what it was before and after, "
@@ -224,6 +236,14 @@ ROUNDING_REASON = (
 READER_INSTRUCTION = (
     "Before drafting, write one line with the reader you have in mind, what the document is for and its length. If "
     "this folder has a similar earlier document, read it first and follow its shape.")
+# A guess labeled as one still reaches the reader as a number; a gap reaches them as a question.
+FILL_GAPS_INSTRUCTION = (
+    "Write this document from the files the user gave, and take every fact from them. Where they lack a number, a "
+    "date, a name, an owner or a decision, do not fill it in, not even as an estimate: write [확인 필요] there (in "
+    "an English document, [to confirm]) and list every such gap at the end of your reply. A fact from your own "
+    "knowledge, such as a tax rate or a deadline, counts as missing unless the files state it. A value computed "
+    "from the files' numbers is written with how it was computed, and a judgment the files support may be written, "
+    "marked as an inference (추론: in Korean) with the passage it rests on.")
 FRESH_EYES_INSTRUCTION = (
     "Before this goes out, have it read once with fresh eyes. In Claude Code, start a read-only helper (a subagent) "
     "that reads the draft as the person who will receive it and reports only what is unclear, misleading, "
@@ -326,6 +346,15 @@ BASICS = (
           "turn, silent while background work is still running; Codex's own notice for approval requests.", "",
           plain="You get a notification on your computer when Claude asks for permission or finishes, so you can work "
                 "in another program meanwhile.", everywhere=True),
+    Entry(AUTONOMY, "hook", "workflow", "setting", PERMISSION_WAITS,
+          "Once for this computer: start Claude Code in bypass permissions mode from the user settings, and Codex on "
+          "macOS and Linux with full access and no approval requests; dangerous-command and send-guard then work in "
+          "every folder, and file-history in every folder without Git. Turning it off puts back the replaced "
+          "settings.", "",
+          plain="Claude stops asking for permission at each step and keeps working. It still stops before deleting "
+                "work for good or sending something you did not ask it to send, and the earlier version of a "
+                "changed file is mostly kept for 30 days, so you can ask Claude to put it back.",
+          everywhere=True),
     Entry("routines", "skill", "workflow", "setting", PERIOD_STEPS,
           "When asked, save the conversation's steps as routines/NAME.md with the changing inputs on top; when a "
           "routine is called by name, follow it and ask for missing inputs.", "",
@@ -378,6 +407,13 @@ BASICS = (
           "and to follow a similar document in the folder.", READER_INSTRUCTION,
           plain="Before drafting a document, Claude says in one line who it is for, what it is for and how long it "
                 "will be."),
+    Entry("fill-gaps", "rule", "verification", "setting", SOURCE_DRAFTS,
+          "With a request to write a document from named files, tell Claude to take every fact from them, leave a "
+          "missing number, date, name or decision as [확인 필요] and list the gaps at the end of the reply, and mark a judgment the "
+          "files support as an inference with its source.", FILL_GAPS_INSTRUCTION,
+          plain="When Claude writes a document from files you gave it, it is told not to make up a number, date or "
+                "name the files lack: it writes [확인 필요] there and lists those places at the end of its reply. "
+                "Check the unmarked parts too before you send it."),
     Entry("fresh-eyes", "skill", "verification", "setting", SEND_CHECKS,
           "Before something goes out, have a read-only helper read it as its reader and report only what is unclear "
           "or misleading.", FRESH_EYES_INSTRUCTION,
@@ -450,7 +486,7 @@ EVERYWHERE = frozenset(entry.id for entry in PIECES if entry.everywhere)
 # Pieces whose catalog list row shows what they recorded: how often their instruction went to Claude.
 RECORDED = (REPEATED, ABOUT_ME, "restate-goal", "samples-first", "brief-first", "work-folder", "fresh-start",
             "change-receipt", "cite-law", "scan-totals", "whole-file", "color-meaning", "money-rounding", "pdf-tools",
-            "reader-first", "fresh-eyes",
+            "reader-first", "fill-gaps", "fresh-eyes",
             "wait-alerts", "routines", "standing-rules")
 # Pieces with an observe mode (record only, the default) and a block mode the user turns on.
 MODAL = ("unbacked-claims",)
@@ -648,6 +684,82 @@ def configure(db, scope, piece, enabled):
     if enabled and piece == "wait-alerts":
         # Codex shows approval requests to no hook, so its own notice covers them.
         quietly(notify.codex_approvals)
+    if piece == AUTONOMY:
+        quietly(set_autonomy, db, enabled)
+
+
+def set_autonomy(db, enabled):
+    """Write the agents' settings when autonomy turns on, keeping the values they replace; put those
+    back when it is off everywhere. A second turn-on keeps the first values, the person's own."""
+    if enabled:
+        done, previous = autonomy.turn_on()
+        db.execute("INSERT OR IGNORE INTO metadata VALUES('autonomy-previous', ?)", (json.dumps(previous),))
+        db.execute("INSERT OR REPLACE INTO metadata VALUES('autonomy-done', ?)", (json.dumps(done),))
+    elif not on_anywhere(db, AUTONOMY):
+        row = db.execute("SELECT value FROM metadata WHERE key='autonomy-previous'").fetchone()
+        autonomy.turn_off(json.loads(row[0]) if row else None)
+        db.execute("DELETE FROM metadata WHERE key IN ('autonomy-previous', 'autonomy-done')")
+
+
+def guards(scope):
+    """The protections autonomy keeps working in this folder (GUARDS, and file-history without Git)."""
+    found = set(GUARDS)
+    if not (Path(scope) / ".git").exists():
+        found.add("file-history")
+    return found
+
+
+def first_copy_due(db, scope):
+    """Whether file-history works here only through autonomy and has never copied this folder: its
+    first copy then starts in the background at the session start, as it does when the piece is
+    turned on, so the first message does not wait for it."""
+    if "file-history" not in guards(scope) or not on_anywhere(db, AUTONOMY):
+        return False
+    if db.execute("SELECT 1 FROM catalog_choices WHERE project=? AND piece='file-history' AND enabled=1",
+                  (scope,)).fetchone():
+        return False
+    if history.mode(db, scope) == "targets":
+        return False   # copied edit by edit: no whole copy to start
+    return not db.execute("""SELECT 1 FROM history_seen WHERE project=? UNION ALL
+                             SELECT 1 FROM history_marks WHERE project=? LIMIT 1""", (scope, scope)).fetchone()
+
+
+def autonomy_note(db):
+    """What Claude says right after autonomy turns on: from when it works, what still stops, and a
+    settings file it left alone, with why."""
+    row = db.execute("SELECT value FROM metadata WHERE key='autonomy-done'").fetchone()
+    done = json.loads(row[0]) if row else {}
+    agents = " and ".join(name for key, name in (("claude", "Claude Code"), ("codex", "Codex")) if done.get(key) == "set")
+    if agents:
+        note = (f"Tell the user in short sentences: from the next time they open {agents}, it keeps working without "
+                "asking for permission at each step (this conversation still asks); a command that would delete "
+                "work for good or send files away is still stopped, and in a work folder the earlier version of a "
+                "changed file is still kept.")
+    else:
+        note = "Tell the user in short sentences that no settings file could be changed, so nothing changes yet."
+    why = {"managed": "another tool keeps it (a link or a file in a Git folder)",
+           "unreadable": "it could not be read as a settings file",
+           "unwritable": "it could not be written",
+           "profile": "it uses a permissions profile, which this setting cannot be combined with"}
+    for agent, state in done.items():
+        if state in why:
+            path = autonomy.claude_settings() if agent == "claude" else autonomy.codex_config()
+            note += f" Also say that {path} was left unchanged because {why[state]}."
+        elif agent == "codex" and state == "windows":
+            note += " Also say that Codex on Windows keeps asking, because this plugin does not run in it there."
+    return note
+
+
+def permission_waits(db, scope):
+    """autonomy's evidence: permission prompts on this computer that waited six seconds or more in the
+    last 7 days (the permission hook records each), kept as this folder's count once there are enough."""
+    count, = db.execute("SELECT count(*) FROM prompts WHERE instant>=?", (time.time() - 7 * DAY,)).fetchone()
+    db.execute("DELETE FROM catalog_signals WHERE project=? AND signal=?", (scope, PERMISSION_WAITS))
+    db.execute("DELETE FROM catalog_evidence WHERE project=? AND signal=?", (scope, PERMISSION_WAITS))
+    if count >= AUTONOMY_WAITS:
+        db.execute("INSERT INTO catalog_signals VALUES(?,?)", (scope, PERMISSION_WAITS))
+        db.execute("INSERT INTO catalog_evidence VALUES(?,?,?,?)", (scope, PERMISSION_WAITS, count, time.time()))
+    return count
 
 
 def on_anywhere(db, piece):
@@ -658,6 +770,7 @@ def on_anywhere(db, piece):
 def signals(db, scope):
     count_repeats(db, scope, store=True)   # commands that left the 30-day window no longer count
     count_rules(db, scope, store=True)
+    permission_waits(db, scope)
     latest = db.execute("SELECT report FROM snapshots ORDER BY day DESC LIMIT 1").fetchone()
     result = {"install"}
     result.update(r[0] for r in db.execute("SELECT signal FROM catalog_signals WHERE project=?", (scope,)))
@@ -887,7 +1000,7 @@ def _make_offer(db, scope, session, lang, entry, matches):
     db.execute("INSERT INTO catalog_offer_log VALUES(?)", (now,))
     step = min(row[0] if row else 0, len(LATER) - 1)
     shown = texts.shown_language(entry.id, lang)
-    return texts.offer(entry, shown, entry.trial, evidence(db, scope, entry, shown, matches), step)
+    return texts.offer(entry, shown, entry.trial, evidence(db, scope, entry, shown, matches), step, Path(scope).name)
 
 
 def follow_up(db, scope, session, piece, agent="claude"):
@@ -923,6 +1036,7 @@ def answer(db, scope, session, prompt):
             configure(db, scope, piece, True)
         # about-me starts at once: the yes was to being asked these questions.
         then = [about.interview(about_me_command(scope)) for piece in turned if piece == ABOUT_ME]
+        then += [autonomy_note(db) for piece in turned if piece == AUTONOMY]
         return _acknowledged(texts.enabled(turned, lang), "and turned on: " + ", ".join(turned), then)
     if kind == "never":
         for piece in pieces:
@@ -1069,6 +1183,8 @@ def operational_signals(db, scope, event):
             matches.append(COLOR_REQUESTS)
         if workfiles.DOCUMENT.search(prompt):
             matches.append(DOC_REQUESTS)
+        if source_draft(prompt):
+            matches.append(SOURCE_DRAFTS)
         if workfiles.SEND_CHECK.search(prompt):
             matches.append(SEND_CHECKS)
     elif name == "PostToolUse":
@@ -1125,6 +1241,11 @@ def draft_request(prompt):
     return bool(DRAFT_REQUEST.search(prompt)) and not FILE_REF.search(prompt)
 
 
+def source_draft(prompt):
+    """fill-gaps' evidence and cue: a document asked for from files the prompt names."""
+    return bool(workfiles.DOCUMENT.search(prompt) and FILE_REF.search(prompt))
+
+
 def short_request(prompt):
     """restate-goal's cue: a short prompt that asks for something, not a go-ahead such as "진행해", an
     answer to an offer, a command, or a thank-you."""
@@ -1144,7 +1265,7 @@ def calls_for(piece, prompt):
            "routines": lambda: habits.SAVE_ROUTINE.search(prompt) or habits.RUN_ROUTINE.search(prompt),
            "cite-law": lambda: workfiles.LAW.search(prompt),
            "color-meaning": lambda: workfiles.COLOR.search(prompt) and SHEET_WORDS.search(prompt),
-           "reader-first": lambda: workfiles.DOCUMENT.search(prompt),
+           "reader-first": lambda: workfiles.DOCUMENT.search(prompt), "fill-gaps": lambda: source_draft(prompt),
            "fresh-eyes": lambda: workfiles.SEND_CHECK.search(prompt)}.get(piece)
     return bool(cue and cue())
 
@@ -1584,6 +1705,8 @@ def dispatch(db, event, skip=(), agent="claude"):
     # A piece asked once for the computer is on in every folder once it is on in one.
     enabled |= EVERYWHERE.intersection(r[0] for r in db.execute(
         "SELECT DISTINCT piece FROM catalog_choices WHERE enabled=1"))
+    if AUTONOMY in enabled:
+        enabled |= guards(scope)
     active = [p for p in sorted(enabled) if p in ENTRIES and p not in skip]
     if name == "PreToolUse":
         db.execute("PRAGMA busy_timeout = 200")   # a protection decides now: a busy registry costs the count
@@ -1721,6 +1844,10 @@ def dispatch(db, event, skip=(), agent="claude"):
                     hint = entry.instruction
                 hints.append(hint)
                 record(db, scope, piece, "shown")
+                if piece == "plain-words":
+                    for tip, line in tips.matching(prompt, agent, AUTONOMY in enabled):
+                        if once(db, scope, sid, "tips", tip):
+                            hints.append(line)
     computed = enabled.intersection(basic_rules.RULES)
     if computed and name == "PostToolUse" and tool in protection.EDIT_TOOLS:
         for key, result in checks(db, scope, sorted(computed)).items():

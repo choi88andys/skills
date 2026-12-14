@@ -62,17 +62,18 @@ Now and then, at the start of a session, a message asks whether to turn one piec
 
 A piece is not offered where it would change nothing: reply-language stays away when Claude Code's language setting or your instruction files already say which language to reply in.
 
-A choice belongs to one project folder on this computer, except about-me, work-folder and wait-alerts, which are asked once for the computer.
+A choice belongs to one project folder on this computer, except about-me, work-folder, wait-alerts and autonomy, which are asked once for the computer.
 
 ## Pieces that help without code
 
 - **about-me**: asked once for the computer, not per folder. Claude asks a few short questions about your work (your role, whether you write code, the programs and units you use, what you can check yourself) and saves the answers in the instruction file every conversation reads. Change them any time by asking.
-- **plain-words**: Claude explains without commands or technical terms, and mentions a feature when it would help you. It is offered in a folder without Git, and anywhere right after you tell about-me that you do not write code. It is tried before it stays.
+- **plain-words**: Claude explains without commands or technical terms, and mentions a feature when it would help you: a one-line tip, such as Esc to stop Claude or `claude --continue` to reopen a conversation, each once per conversation. It is offered in a folder without Git, and anywhere right after you tell about-me that you do not write code. It is tried before it stays.
 - **restate-goal**: with a short request, Claude first says in one line what it understood (the goal, what done looks like, what must not change), then starts without waiting.
 - **samples-first**: when many files or rows change the same way, Claude changes two or three first, checks and shows them, then goes on unless something looks wrong. Ask it to wait after the samples if you want to look first.
 - **work-folder**: asked once for the computer. When a conversation starts in your home folder, on the Desktop or in Downloads, you get one line, at most once a day, suggesting a folder for the job. Started there, Claude stops asking whether to trust the folder.
 - **fresh-start**: when a correction keeps missing, Claude first asks for one wrong item and the value you expect, then writes a better request and suggests a new conversation. In a long conversation it suggests one for unrelated work. The old conversation stays and `/resume` opens it. Once you start new conversations yourself three times, it stops.
 - **wait-alerts**: asked once for the computer. A notification on your screen when Claude asks for permission or finishes, so you can work in another program meanwhile. On Windows it has not yet been tried on a real PC.
+- **autonomy**: asked once for the computer. Claude stops asking for permission at each step: Claude Code starts in bypass permissions mode, set in your user settings, and on a Mac or Linux Codex gets full access with no approval requests. It still stops before deleting work for good, or sending something you did not ask it to send, in every folder. The earlier version of a changed file is kept for 30 days; a folder with very many files keeps only the files Claude edits itself, so work in a folder made for the job. It applies from the next start, and turning it off puts your earlier settings back. Codex on Windows keeps asking, because this plugin does not run in it there.
 - **routines**: say "save this as a routine" and Claude writes the job's steps to `routines/NAME.md`, with the inputs that change (such as the month) on top. Next time, call it by name.
 - **standing-rules**: when you give the same instruction in three conversations, Claude suggests writing it once into the folder's instruction file. Only rules that give a wrong result when missed, such as units or rounding.
 - **change-receipt**: after changing files, Claude says which files, where in them, and what they were before and after. A reply that does not say is sent back once.
@@ -85,6 +86,7 @@ A choice belongs to one project folder on this computer, except about-me, work-f
 - **money-rounding**: amounts are computed with your rounding rule and Decimal, so totals match your accounting program to the won.
 - **pdf-tools**: when a folder has a PDF over 10 pages and the program to read it in parts is missing, you are told what to install.
 - **reader-first**: before drafting a document, Claude says who it is for, what it is for and how long it will be.
+- **fill-gaps**: when Claude writes a document from files you gave it, Claude is told not to make up a number, date or name the files do not have: it writes [확인 필요] there and lists those places at the end of its reply. A judgment the files support is marked as an inference. A fact Claude knows on its own, such as a tax rate, counts as missing unless the files state it, and a value computed from the files' numbers comes with how it was computed. This cuts made-up content without ruling it out, so check the unmarked parts too before you send it.
 - **fresh-eyes**: before you send something, a fresh reader looks it over and points out only what is unclear or could be misread.
 - **brief-first**: when you ask for a plan or PRD without a reference file, Claude first asks a few multiple-choice questions, writes the answers into BRIEF.md, and drafts from that file in a new conversation.
 - **answer-first**: Claude leads with the answer in one plain sentence.

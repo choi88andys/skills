@@ -58,7 +58,7 @@ class Habits(Folder):
         self.assertIn("(Claude Code docs)", message)
         entry = catalog.ENTRIES["work-folder"]
         korean = texts.offer(entry, "ko", False, catalog.evidence(self.db, scope, entry, "ko"))
-        self.assertIn("이 컴퓨터에서 '일 폴더에서 시작하기' 기능을 켤까요?", korean)
+        self.assertIn("이 컴퓨터에서 '작업 폴더에서 시작하기' 기능을 켤까요?", korean)
 
     def test_work_folder_line_comes_once_a_day_and_never_in_a_work_folder(self):
         desktop = self.root / "Desktop"
