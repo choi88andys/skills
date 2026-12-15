@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.1 (2026-12-15)
+
+Two fixes, found by installing 0.11.0 into an empty home the way GUIDE.ko.md tells a new user to.
+
+- The first start after an install. Claude Code starts the three SessionStart hooks together, and each found the new registry's schema stale and switched the file to WAL at the same moment. SQLite refuses that switch with "database is locked" without waiting, so a hook that lost the race did nothing: the welcome, the first offer or the first measurement could go missing. On 0.11.0, 11 of 24 such hooks failed over 8 fresh installs. A hook that loses now waits for the winner and then finds the schema current; the same holds after any schema change.
+- After a yes, Claude confirmed the piece by its id ("dangerous-command") to a person who had read its Korean name ('위험한 명령 막기'). Claude is now told the name the offer used.
+
 ## 0.11.0 (2026-12-14)
 
 Two pieces and tips, from the maintainer's answers on the basic-pieces review: the dropped "full permission mode check" became a setting, filling only from supplied sources (E2) came in, and so did the tips list.
