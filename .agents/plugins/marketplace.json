@@ -14,10 +14,10 @@
       "category": "Productivity"
     },
     {
-      "name": "harness-trials",
+      "name": "self-improving-harness",
       "source": {
         "source": "local",
-        "path": "./harness-trials"
+        "path": "./self-improving-harness"
       },
       "policy": {
         "installation": "AVAILABLE",

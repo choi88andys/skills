@@ -27,7 +27,8 @@ PROTECTED_NAME = re.compile(r"guard|gate|safety|secret|security|permission|prote
 RUNNER = "runner-v1.py"
 # The runner's location as a shell expression, resolved on the machine that runs the hook. A
 # wrapper committed to a settings file that several machines share must not name one machine's
-# home directory or user.
+# home directory or user. The path and the header line below keep the plugin's name before 0.12.0
+# (harness-trials): wrappers already written into settings files must still be found and kept.
 RUNNER_EXPR = '"${HARNESS_TRIALS_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/harness-trials}/' + RUNNER + '"'
 WRAPPER_HEADER = re.compile(r"\A# harness-trials v1 piece=([a-z][a-z0-9-]{0,63}) metric=([a-z_]+)\n")
 SCHEMA = """
@@ -513,7 +514,7 @@ def notice(db):
         db.execute("UPDATE trials SET announced=1 WHERE " + verdicts)
         single = (rows[0]["piece"].split(":")[0] + ": " + VERDICT_WORDS[rows[0]["state"]]) if len(rows) == 1 \
             else f"{len(rows)} trials finished"
-        return {"systemMessage": single + ". View results with /harness-trials:review."}
+        return {"systemMessage": single + ". View results with /self-improving-harness:review."}
 
 
 def safety_counts(row):

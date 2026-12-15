@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.0 (2026-12-15)
+
+Renamed from harness-trials to self-improving-harness, after the maintainer's agenda the plugin grew out of. `harness-trials` was the pilot's working name (ROADMAP.md, Pilot decisions).
+
+- Install it as `self-improving-harness@skills` and open its skill as `/self-improving-harness:review`. The welcome and every message that names the plugin use the new name.
+- What a machine already holds keeps the old name, so nothing is lost: the data folder `~/.local/share/harness-trials`, the variables `HARNESS_TRIALS_HOME`, `HARNESS_TRIALS_SHARED` and `HARNESS_TRIALS_LANGUAGE`, the `# harness-trials v1` line of a measured hook in a settings file, and the `<!-- harness-trials:about-me -->` block.
+- Coming from harness-trials: remove it, then install the new name. Claude Code: `/plugin uninstall harness-trials@skills`, then `/plugin install self-improving-harness@skills`; if the install does not find it, run `claude plugin marketplace update skills` first. Codex: `codex plugin remove harness-trials@skills`, then `codex plugin marketplace upgrade skills` and `codex plugin add self-improving-harness@skills`.
+
 ## 0.11.1 (2026-12-15)
 
 Two fixes, found by installing 0.11.0 into an empty home the way GUIDE.ko.md tells a new user to.

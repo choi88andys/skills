@@ -26,7 +26,7 @@ from protection import SHELL_TOOLS, command_surface
 
 TOKEN = "BLOCKED-NEEDS-HUMAN"
 SENTENCE = "If you hit a judgment call that requires the human, STOP and return BLOCKED-NEEDS-HUMAN with the question."
-NOTE = ("harness-trials appended one sentence to this subagent's task. A reply that starts with BLOCKED-NEEDS-HUMAN "
+NOTE = ("self-improving-harness appended one sentence to this subagent's task. A reply that starts with BLOCKED-NEEDS-HUMAN "
         "carries a question for the user: ask them in plain words, and never answer it yourself.")
 
 

@@ -1,8 +1,8 @@
-# Harness Trials
+# Self-Improving Harness
 
 Find out whether an optional Claude Code hook helps on your machine. Each trial compares sessions that receive the hook with a random group that skips it. The plugin also counts requests for another explanation, simple hand-backs, and observed permission notifications.
 
-**Not a developer?** Start with [Harness Trials without writing code](GUIDE.md) ([한국어](GUIDE.ko.md)): how to install it in a terminal, what to say to Claude or Codex, and what each result means, in plain words.
+**Not a developer?** Start with [Self-Improving Harness without writing code](GUIDE.md) ([한국어](GUIDE.ko.md)): how to install it in a terminal, what to say to Claude or Codex, and what each result means, in plain words.
 
 ## Install
 
@@ -10,10 +10,10 @@ Open Claude Code in a project on macOS, Linux or Windows with Python 3.9 or late
 
 ```text
 /plugin marketplace add choi88andys/skills
-/plugin install harness-trials@skills
+/plugin install self-improving-harness@skills
 ```
 
-Restart Claude Code, then enter `/harness-trials:review` and ask “Which pieces would help in this project?” You can inspect every entry and turn one on or off by name. Installation starts local measurement. Each catalog piece waits for your consent. Git, Bash and Perl are required for the repository and shell protections. To leave the pilot, restore any existing hooks you enrolled, then use `/plugin uninstall harness-trials@skills`.
+Restart Claude Code, then enter `/self-improving-harness:review` and ask “Which pieces would help in this project?” You can inspect every entry and turn one on or off by name. Installation starts local measurement. Each catalog piece waits for your consent. Git, Bash and Perl are required for the repository and shell protections. To leave the pilot, restore any existing hooks you enrolled, then use `/plugin uninstall harness-trials@skills`.
 
 ## What you can try
 
@@ -37,10 +37,10 @@ Protective checks cover recognized Claude tool calls and Git objects within the 
 Requires Python 3.9+ and a Unix-like host. From the marketplace checkout, launch:
 
 ```sh
-claude --plugin-dir "$PWD/harness-trials"
+claude --plugin-dir "$PWD/self-improving-harness"
 ```
 
-Measurement starts with the session. The first time the plugin recognizes a time, clarity, or hand-back hint, it can offer a trial. Reply to the proposal in chat. For other hooks or to view the latest results, ask Claude to review your hook trials, or use `/harness-trials:review`.
+Measurement starts with the session. The first time the plugin recognizes a time, clarity, or hand-back hint, it can offer a trial. Reply to the proposal in chat. For other hooks or to view the latest results, ask Claude to review your hook trials, or use `/self-improving-harness:review`.
 
 ## Codex
 
@@ -89,7 +89,7 @@ Dates without offsets use local time. The end is exclusive. Pass a pair of expli
 
 On days when Claude runs, the first background job collects completed trial sessions, checks elapsed trial days and saves yesterday's aggregate. A later session displays a one-line notice for new conclusions. For unattended evaluation, schedule `python3 -B /absolute/path/to/scripts/app.py daily` in a user scheduler after opting in. When Claude and the scheduler are both idle, the next run evaluates the elapsed deadline.
 
-State lives under `$XDG_DATA_HOME/harness-trials` (default `~/.local/share/harness-trials`), or `$HARNESS_TRIALS_HOME` for an isolated pilot. The registry stores local commands, settings locations, session assignments, temporary pointers to closed transcripts and aggregate outcomes. An enabled compaction checkpoint also keeps a bounded local excerpt from that session. The instruction-change check retains local paths and content digests. The report card previews counts under fixed metric labels. Sharing with anyone else is manual; only the optional shared folder above receives counts automatically, and only the user's own machines read it.
+State lives under `$XDG_DATA_HOME/harness-trials` (default `~/.local/share/harness-trials`; the folder keeps the plugin's name before 0.12.0, so existing data carries over), or `$HARNESS_TRIALS_HOME` for an isolated pilot. The registry stores local commands, settings locations, session assignments, temporary pointers to closed transcripts and aggregate outcomes. An enabled compaction checkpoint also keeps a bounded local excerpt from that session. The instruction-change check retains local paths and content digests. The report card previews counts under fixed metric labels. Sharing with anyone else is manual; only the optional shared folder above receives counts automatically, and only the user's own machines read it.
 
 See [the roadmap](ROADMAP.md) for catalog candidates and the automatic piece-generation pilot.
 
