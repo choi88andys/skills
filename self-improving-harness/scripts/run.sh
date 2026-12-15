@@ -14,6 +14,7 @@ here=$(dirname "$0")
 if [ "${OS:-}" != "Windows_NT" ]; then
     exec python3 -X utf8 -B "$here/app.py" "$@"
 fi
+# The data folder keeps the plugin's name before 0.12.0 (scripts/environment.py, data_dir).
 cache="${HARNESS_TRIALS_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/harness-trials}/python"
 choice=""
 if [ -r "$cache" ]; then
@@ -36,7 +37,7 @@ fi
 if [ -z "$choice" ]; then
     cat >/dev/null
     if [ "${1:-}" = hook ] && [ "${2:-}" = start ]; then
-        printf '%s\n' '{"systemMessage": "harness-trials needs Python 3.9 or later. Install it from python.org, then restart. 이 플러그인을 쓰려면 Python 3.9 이상이 필요해요. python.org에서 설치한 뒤 다시 시작해 주세요."}'
+        printf '%s\n' '{"systemMessage": "self-improving-harness needs Python 3.9 or later. Install it from python.org, then restart. 이 플러그인을 쓰려면 Python 3.9 이상이 필요해요. python.org에서 설치한 뒤 다시 시작해 주세요."}'
     fi
     exit 0
 fi

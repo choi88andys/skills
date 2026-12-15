@@ -169,7 +169,7 @@ class CodexManifestTest(unittest.TestCase):
                         result = app.execute(args, db)
             self.assertTrue(popen.call_args.kwargs["start_new_session"])
             # Codex shows a systemMessage as a warning line, so the welcome and offers reach Codex users too.
-            self.assertIn("harness-trials is ready", result["systemMessage"])
+            self.assertIn("self-improving-harness is ready", result["systemMessage"])
 
 
 class ReferencesTest(unittest.TestCase):

@@ -333,7 +333,7 @@ class Offers(Folder):
     def test_first_start_welcomes_and_offers_one_piece_with_its_evidence(self):
         with patch.dict(os.environ, HARNESS_TRIALS_LANGUAGE="ko"):
             message = catalog.offer(self.db, self.scope, "s1")["systemMessage"]
-            self.assertIn("harness-trials가 준비됐어요", message)
+            self.assertIn("self-improving-harness가 준비됐어요", message)
             self.assertIn("'바뀌기 전 파일 보관' 기능을 켤까요?", message)
             self.assertIn("근거: 이 폴더에는 Git 같은 버전 기록이 없어요.", message)
             self.assertIn("Anthropic 문서", message)
@@ -460,7 +460,7 @@ class Offers(Folder):
     def test_a_git_project_starts_with_its_own_pieces(self):
         (self.folder / ".git").mkdir()
         message = catalog.offer(self.db, self.scope, "s1")["systemMessage"]
-        self.assertIn("harness-trials is ready", message)
+        self.assertIn("self-improving-harness is ready", message)
         self.assertIn("Turn on secret-before-push", message)
         self.assertIn("Why: This folder keeps its history in Git.", message)
 
@@ -512,7 +512,7 @@ class Windows(unittest.TestCase):
             event = json.dumps({"session_id": "w", "hook_event_name": "SessionStart", "cwd": tmp})
             run = subprocess.run(["sh", str(ROOT / "scripts/run.sh"), "hook", "start"], input=event, env=env,
                                  capture_output=True, text=True, timeout=60)
-            self.assertIn("harness-trials is ready", run.stdout)
+            self.assertIn("self-improving-harness is ready", run.stdout)
             self.assertEqual((state / "python").read_text().strip(), "py")
             (bin_dir / "py").unlink()
             (state / "python").unlink()

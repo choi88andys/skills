@@ -1069,7 +1069,7 @@ def put_off(db, project, piece):
 def _acknowledged(message, what, then=()):
     """The answer's confirmation, and for Claude what comes next: nothing, or the first step of a
     piece that starts when it is turned on."""
-    context = "This reply answered the harness-trials offer shown in this session, " + what + ". "
+    context = "This reply answered the self-improving-harness offer shown in this session, " + what + ". "
     if then:
         context += "Acknowledge it in one short sentence in the user's language, then: " + " ".join(then)
     else:

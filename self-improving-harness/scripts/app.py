@@ -188,7 +188,7 @@ def proposal_reply(db, event):
     if kind == "yes":
         return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext":
                 "The user accepted the pending " + row["piece"] + " hook trial just displayed to them. "
-                "Use the harness-trials:review skill to verify the advisory command and apply that proposal."}}
+                "Use the self-improving-harness:review skill to verify the advisory command and apply that proposal."}}
     if kind == "never":
         db.execute("UPDATE proposals SET settings=NULL WHERE piece=?", (row["piece"],))
         return {"systemMessage": f"{row['piece']} will not be proposed again."}
@@ -199,7 +199,7 @@ def proposal_reply(db, event):
 
 CODEX_ASK = ("This protection would ask you here, and a Codex hook cannot ask, so the call is held. "
              "Decide it yourself, then run it outside this session or change the project choice "
-             "with the harness-trials review skill. The protection said: ")
+             "with the self-improving-harness review skill. The protection said: ")
 
 
 def patch_files(event):
@@ -480,7 +480,7 @@ def main():
     except (ValueError, OSError, sqlite3.Error) as exc:
         if args.action != "hook":
             sys.exit(str(exc))
-        print("Harness Trials could not complete its local measurement: " + type(exc).__name__, file=sys.stderr)
+        print("self-improving-harness could not complete its local measurement: " + type(exc).__name__, file=sys.stderr)
 
 
 if __name__ == "__main__":

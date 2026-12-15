@@ -423,8 +423,8 @@ def later(pieces, step, lang):
 def never(pieces, lang):
     if lang == "ko":
         return (f"{_quoted(pieces, lang)} 기능은 다시 묻지 않을게요. "
-                "켜고 싶으면 /harness-trials:review에서 켜 달라고 말해 주세요.")
-    return f"{', '.join(pieces)} will not be offered again. To turn it on, ask for it in /harness-trials:review."
+                "켜고 싶으면 /self-improving-harness:review에서 켜 달라고 말해 주세요.")
+    return f"{', '.join(pieces)} will not be offered again. To turn it on, ask for it in /self-improving-harness:review."
 
 
 def welcome(lang, agent):
@@ -432,11 +432,11 @@ def welcome(lang, agent):
         back = ("결과가 이상하면 Esc를 두 번 눌러 되돌릴 수 있어요. " if agent == "claude"
                 else "결과가 이상하면 '되돌려 줘'라고 말해 주세요. ")
         fresh = "/clear" if agent == "claude" else "/new"
-        return (f"harness-trials가 준비됐어요. 한국어로 편하게 말하면 돼요. {back}"
+        return (f"self-improving-harness가 준비됐어요. 한국어로 편하게 말하면 돼요. {back}"
                 f"다른 일을 시작할 때 {fresh}를 입력하면 앞 대화가 섞이지 않아요.")
     back = "press Esc twice to go back" if agent == "claude" else "ask Codex to restore the files"
     fresh = "/clear" if agent == "claude" else "/new"
-    return (f"harness-trials is ready. Talk in any language. If a result looks wrong, {back}; "
+    return (f"self-improving-harness is ready. Talk in any language. If a result looks wrong, {back}; "
             f"type {fresh} before starting something unrelated so the earlier conversation does not mix in.")
 
 
@@ -483,14 +483,14 @@ def enabled(pieces, lang):
 
 def choose_test(lang):
     if lang == "ko":
-        return "테스트 확인을 켜려면 /harness-trials:review에서 테스트 명령을 골라 주세요."
-    return "Choose a foreground test command with /harness-trials:review to enable test verification."
+        return "테스트 확인을 켜려면 /self-improving-harness:review에서 테스트 명령을 골라 주세요."
+    return "Choose a foreground test command with /self-improving-harness:review to enable test verification."
 
 
 def verdict(piece, state, count, lang):
     if lang == "ko":
         if count > 1:
-            return f"써 보던 기능 {count}개의 결과가 나왔어요. 결과는 /harness-trials:review에서 볼 수 있어요."
-        return f"'{name(piece, lang)}': {VERDICTS['ko'][state]}. 결과는 /harness-trials:review에서 볼 수 있어요."
+            return f"써 보던 기능 {count}개의 결과가 나왔어요. 결과는 /self-improving-harness:review에서 볼 수 있어요."
+        return f"'{name(piece, lang)}': {VERDICTS['ko'][state]}. 결과는 /self-improving-harness:review에서 볼 수 있어요."
     single = f"{piece}: {VERDICTS['en'][state]}" if count == 1 else f"{count} trials finished"
-    return single + ". View results with /harness-trials:review."
+    return single + ". View results with /self-improving-harness:review."

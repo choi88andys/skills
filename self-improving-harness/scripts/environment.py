@@ -11,7 +11,10 @@ CJK_LANGS = ("ko", "ja", "zh")
 
 
 def data_dir():
-    """The plugin's private folder on this computer: its database and the copies file-history keeps."""
+    """The plugin's private folder on this computer: its database and the copies file-history keeps.
+
+    The folder and HARNESS_TRIALS_HOME keep the name the plugin had before 0.12.0 (harness-trials), so a
+    machine that ran it keeps its registry, measurements and kept copies after the rename."""
     base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
     return Path(os.environ.get("HARNESS_TRIALS_HOME") or base / "harness-trials").expanduser().resolve()
 
