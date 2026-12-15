@@ -15,6 +15,7 @@ from pathlib import Path
 
 import environment
 
+# The markers keep the plugin's name before 0.12.0 (harness-trials), so a block written then is still found.
 START = "<!-- harness-trials:about-me -->"
 END = "<!-- /harness-trials:about-me -->"
 BLOCK = re.compile(re.escape(START) + r".*?" + re.escape(END) + r"\n?", re.DOTALL)

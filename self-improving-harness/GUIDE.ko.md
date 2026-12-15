@@ -1,10 +1,10 @@
-# harness-trials 한국어 안내
+# self-improving-harness 한국어 안내
 
 코드를 쓰지 않는 분이 터미널에서 Claude Code나 Codex를 쓸 때 보는 안내예요. 세무 자료 정리, 문서 작성처럼 컴퓨터 안의 파일로 하는 일을 기준으로 썼어요.
 
 ## 무엇을 해 주나요
 
-harness-trials는 Claude가 일하는 방식을 조금씩 바꾸는 작은 기능(조각)을 더해요. 쓰다 보면 도움이 될 조각을 하나씩 물어보고, 그렇게 판단한 근거도 함께 보여 드려요. 이런 조각이 있어요.
+self-improving-harness는 Claude가 일하는 방식을 조금씩 바꾸는 작은 기능(조각)을 더해요. 쓰다 보면 도움이 될 조각을 하나씩 물어보고, 그렇게 판단한 근거도 함께 보여 드려요. 이런 조각이 있어요.
 
 - **바뀌기 전 파일 보관**: 메시지를 보낼 때마다 작업 폴더에서 바뀐 파일을 이 컴퓨터에 보관해요. "되돌려 줘"라고 하면 Claude가 바꾸기 전으로 돌려 드려요.
 - **보내기 전 확인**: 슬랙 메시지, 메일, 댓글, 일정 초대는 다른 사람이 받아요. 이런 것은 "보내"라고 말할 때만 보내요.
@@ -79,7 +79,7 @@ harness-trials는 Claude가 일하는 방식을 조금씩 바꾸는 작은 기�
 
    ```text
    /plugin marketplace add choi88andys/skills
-   /plugin install harness-trials@skills
+   /plugin install self-improving-harness@skills
    ```
 
 4. `/exit`로 나간 뒤 다시 `claude`로 시작해요.
@@ -90,7 +90,7 @@ Codex가 설치되어 있다면 터미널에서 아래 두 줄을 입력해요.
 
 ```text
 codex plugin marketplace add choi88andys/skills
-codex plugin add harness-trials@skills
+codex plugin add self-improving-harness@skills
 ```
 
 Codex를 다시 시작하면 플러그인을 믿을지 물어요. 이때 허용해야 동작해요. 지금은 맥과 리눅스의 Codex만 지원해요. Windows의 Codex는 훅 실행 문제가 해결되면 지원할게요.
@@ -146,6 +146,6 @@ Codex를 다시 시작하면 플러그인을 믿을지 물어요. 이때 허용�
 ## 끄기와 지우기
 
 - 조각 하나를 끄려면 "엑셀과 CSV 점검 꺼 줘"처럼 말해요.
-- 플러그인을 지우려면 Claude Code에서 `/plugin uninstall harness-trials@skills`, Codex에서는 터미널에 `codex plugin remove harness-trials@skills`를 입력해요.
+- 플러그인을 지우려면 Claude Code에서 `/plugin uninstall self-improving-harness@skills`, Codex에서는 터미널에 `codex plugin remove self-improving-harness@skills`를 입력해요.
 
 영어로 된 자세한 설명은 [GUIDE.md](GUIDE.md)와 [README](README.md)에 있어요.

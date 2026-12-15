@@ -1,10 +1,10 @@
-# Harness Trials without writing code
+# Self-Improving Harness without writing code
 
 This page is for people who use Claude Code or Codex in a terminal but do not write code, for example to sort spreadsheets exported from accounting software or to draft documents. Everything after the install happens in your own words. A Korean version is in [GUIDE.ko.md](GUIDE.ko.md).
 
 ## What it does for you
 
-Harness Trials adds small helpers, called pieces, to Claude Code. Each piece changes one thing about how Claude works with you, for example:
+Self-Improving Harness adds small helpers, called pieces, to Claude Code. Each piece changes one thing about how Claude works with you, for example:
 
 - Claude starts each reply with the answer in one plain sentence, then the details.
 - When a long conversation is shortened to make room, your decisions and exact words are saved first and given back after, so you need not repeat them.
@@ -28,14 +28,14 @@ In Claude Code, type these two lines, one at a time:
 
 ```text
 /plugin marketplace add choi88andys/skills
-/plugin install harness-trials@skills
+/plugin install self-improving-harness@skills
 ```
 
 In a terminal, for Codex:
 
 ```text
 codex plugin marketplace add choi88andys/skills
-codex plugin add harness-trials@skills
+codex plugin add self-improving-harness@skills
 ```
 
 Then close Claude Code or Codex and open it again in the folder you work in. Start in a folder that holds only the files for the task, not your whole home folder. Codex asks whether to trust the plugin's hooks; they run only after you allow them. Codex on Windows is not supported yet: its hooks run in PowerShell with known open problems.
@@ -44,7 +44,7 @@ Then close Claude Code or Codex and open it again in the folder you work in. Sta
 
 Ask Claude, in any language:
 
-- "What can harness-trials do for me?"
+- "What can self-improving-harness do for me?"
 - "Which pieces would help in this project?"
 - "Turn on answer-first." or "Turn off answer-first."
 - "What did my trials find?"
@@ -116,7 +116,7 @@ This plugin never sends your conversations anywhere. It reads them on this compu
 ## Stop or remove
 
 - To stop one piece, say "Turn off" and its name.
-- To remove the plugin, type `/plugin uninstall harness-trials@skills` in Claude Code, or `codex plugin remove harness-trials@skills` in a terminal for Codex. If you ever let it try one of your own hooks, first ask Claude to put that hook back.
+- To remove the plugin, type `/plugin uninstall self-improving-harness@skills` in Claude Code, or `codex plugin remove self-improving-harness@skills` in a terminal for Codex. If you ever let it try one of your own hooks, first ask Claude to put that hook back.
 
 ## Words you may see
 
