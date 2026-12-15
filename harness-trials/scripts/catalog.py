@@ -1037,7 +1037,10 @@ def answer(db, scope, session, prompt):
         # about-me starts at once: the yes was to being asked these questions.
         then = [about.interview(about_me_command(scope)) for piece in turned if piece == ABOUT_ME]
         then += [autonomy_note(db) for piece in turned if piece == AUTONOMY]
-        return _acknowledged(texts.enabled(turned, lang), "and turned on: " + ", ".join(turned), then)
+        # Named as the offer named them: a fresh install's Claude echoed "dangerous-command" back to
+        # a person who had read "위험한 명령 막기" (2026-12-15).
+        return _acknowledged(texts.enabled(turned, lang),
+                             "and turned on: " + ", ".join(texts.name(p, lang) for p in turned), then)
     if kind == "never":
         for piece in pieces:
             db.execute("""INSERT INTO catalog_asks(project,piece,never) VALUES(?,?,1)

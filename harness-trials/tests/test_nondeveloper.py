@@ -341,7 +341,9 @@ class Offers(Folder):
             self.assertIn("'다시 묻지 마세요'", message)
             reply = catalog.answer(self.db, self.scope, "s1", "네")
         self.assertIn("'바뀌기 전 파일 보관' 기능을 켰어요", reply["systemMessage"])
-        self.assertIn("turned on: file-history", reply["hookSpecificOutput"]["additionalContext"])
+        # Claude confirms by the name the person read, never the id (0.11.1).
+        self.assertIn("turned on: 바뀌기 전 파일 보관", reply["hookSpecificOutput"]["additionalContext"])
+        self.assertNotIn("file-history", reply["hookSpecificOutput"]["additionalContext"])
         enabled = {r[0] for r in self.db.execute("SELECT piece FROM catalog_choices WHERE enabled=1")}
         self.assertEqual(enabled, {"file-history"})
         self.assertNotIn("준비됐어요", (catalog.offer(self.db, self.scope, "s2") or {}).get("systemMessage", ""))

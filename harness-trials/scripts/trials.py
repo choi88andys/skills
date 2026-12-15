@@ -55,6 +55,30 @@ CREATE TABLE IF NOT EXISTS safety (
 SCHEMA_VERSION = int(hashlib.sha256((SCHEMA + CATALOG_SCHEMA).encode()).hexdigest()[:7], 16)
 
 
+# The hooks of one event start together, so right after an install (or a schema change) the three
+# SessionStart hooks all find the schema stale at once. SQLite answers the switch to WAL with
+# "database is locked" at once instead of waiting the connection's timeout: on 0.11.0, 11 of 24
+# such hooks over 8 fresh installs ended there and did nothing (2026-12-15). So the loser waits for
+# the winner and then finds the schema current.
+MIGRATE_TRIES = 50
+MIGRATE_PAUSE = 0.1
+
+
+def _migrate(db):
+    for attempt in range(MIGRATE_TRIES):
+        try:
+            if db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION and not _renamed_rows(db):
+                return
+            db.execute("PRAGMA journal_mode=WAL")
+            db.executescript(SCHEMA + CATALOG_SCHEMA)
+            db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            return
+        except sqlite3.OperationalError as exc:
+            if "locked" not in str(exc) or attempt == MIGRATE_TRIES - 1:
+                raise
+            time.sleep(MIGRATE_PAUSE)
+
+
 def _renamed_rows(db):
     """Whether a choice still carries a name the catalog has since replaced: another agent may run an
     older copy of this plugin and write one after this copy migrated the database."""
@@ -76,10 +100,7 @@ def database():
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     with closing(sqlite3.connect(root / DATABASE, timeout=10)) as db:
         db.row_factory = sqlite3.Row
-        if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION or _renamed_rows(db):
-            db.execute("PRAGMA journal_mode=WAL")
-            db.executescript(SCHEMA + CATALOG_SCHEMA)
-            db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+        _migrate(db)
         with db:
             if not db.execute("SELECT 1 FROM metadata WHERE key='observing_since'").fetchone():
                 db.execute("INSERT OR IGNORE INTO metadata VALUES('observing_since', ?)", (time.time(),))
