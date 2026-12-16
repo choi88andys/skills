@@ -16,8 +16,8 @@ The first time you start Claude Code or Codex, one message welcomes you. In a fo
 
 - **file-history**: before each message, files that changed in the folder are kept on this computer for 30 days, so you can ask Claude to put back a file it changed.
 - **send-guard**: a chat message, mail, comment or invitation other people receive is sent only when your latest message says to send it.
-- **dangerous-command**, once Claude runs commands in the folder: a command that would delete work beyond recovery, or send files off the computer, is stopped.
-- **spreadsheet-check**, when the folder holds Excel or CSV files: after Claude changes one, it checks for missing rows, lost leading zeros and text Excel would show broken.
+- **dangerous-command**, during initial setup: a command that would delete work beyond recovery, or send files off the computer, is stopped.
+- **spreadsheet-check**, after repeated spreadsheet edits: after Claude changes one, it checks for missing rows, lost leading zeros and text Excel would show broken.
 - **reply-language**, when you write Korean, Japanese or Chinese: Claude replies and writes your documents in that language.
 
 ## Install
@@ -60,14 +60,14 @@ Now and then, at the start of a session, a message asks whether to turn one piec
 - `later` (`나중에`), or a plain `no`, asks again after 2 hours, then after a day, a week, and every 4 weeks after that. A first message about something else counts as later too. These waits are the cooldown Chrome uses for a sign-in prompt you close ([Chrome docs](https://developer.chrome.com/docs/identity/fedcm/customization)).
 - `never` (`다시 묻지 마`) stops offering it. You can still ask for it by name.
 
-A piece is not offered where it would change nothing: reply-language stays away when Claude Code's language setting or your instruction files already say which language to reply in.
+Setup can suggest a protection before anything goes wrong. An ordinary command does not count as a sign of danger. Workflow suggestions normally need repeated activity in this folder. The plugin skips unsupported pieces and checks for existing settings and protections declared by your hooks. You can still ask for a piece by name.
 
 A choice belongs to one project folder on this computer, except about-me, work-folder, wait-alerts and autonomy, which are asked once for the computer.
 
 ## Pieces that help without code
 
 - **about-me**: asked once for the computer, not per folder. Claude asks a few short questions about your work (your role, whether you write code, the programs and units you use, what you can check yourself) and saves the answers in the instruction file every conversation reads. Change them any time by asking.
-- **plain-words**: Claude explains without commands or technical terms, and mentions a feature when it would help you: a one-line tip, such as Esc to stop Claude or `claude --continue` to reopen a conversation, each once per conversation. It is offered in a folder without Git, and anywhere right after you tell about-me that you do not write code. It is tried before it stays.
+- **plain-words**: Claude explains without commands or technical terms, and mentions a feature when it would help you: a one-line tip, such as Esc to stop Claude or `claude --continue` to reopen a conversation, each once per conversation. It is offered after repeated requests for another explanation, or right after you tell about-me that you do not write code. It is tried before it stays.
 - **restate-goal**: with a short request, Claude first says in one line what it understood (the goal, what done looks like, what must not change), then starts without waiting.
 - **samples-first**: when many files or rows change the same way, Claude changes two or three first, checks and shows them, then goes on unless something looks wrong. Ask it to wait after the samples if you want to look first.
 - **work-folder**: asked once for the computer. When a conversation starts in your home folder, on the Desktop or in Downloads, you get one line, at most once a day, suggesting a folder for the job. Started there, Claude stops asking whether to trust the folder.

@@ -28,9 +28,25 @@ Restart Claude Code, then enter `/self-improving-harness:review` and ask “Whic
 - Catch a reply that says CI or tests passed, or promises later work, when nothing in the turn backs it. It records only, until you turn blocking on after reading what it recorded.
 - Check project instructions for stale paths, duplicate rules, formatting and other mechanically detectable problems. Inspect the file and line for each match before deciding what to edit. With `rule-references` on, a path or relative link in the instructions that the current change broke stops the end of the turn; one already broken on the default branch does not.
 
-Pieces are offered one at a time at a session start, at most two in a week, each with what it rests on: what the plugin counted here, such as requests to fix something or commands Claude ran, then a source or a measurement where one says why the piece helps. A piece counted here comes before one offered for a fact about the folder. The first prompt after an offer answers it: `yes` turns it on, `never` stops offering it, and `later`, a bare `no` or a prompt about something else offers it again after 2 hours, a day, a week, then every 4 weeks. That is Chrome's cooldown for a sign-in prompt the person closed ([Chrome docs](https://developer.chrome.com/docs/identity/fedcm/customization), `permission_decision_auto_blocker.cc` in Chromium); an offer no session answered within 2 hours counts as put off. A proposal to test one of your own hooks takes the same three answers.
+Pieces are offered one at a time at a session start, at most two in a week, each with what it rests on: what the plugin counted here, such as requests to fix something or spreadsheet edits, then a source or a measurement where one says why the piece helps. A piece counted here comes before one offered for a fact about the folder. The first prompt after an offer answers it: `yes` turns it on, `never` stops offering it, and `later`, a bare `no` or a prompt about something else offers it again after 2 hours, a day, a week, then every 4 weeks. That is Chrome's cooldown for a sign-in prompt the person closed ([Chrome docs](https://developer.chrome.com/docs/identity/fedcm/customization), `permission_decision_auto_blocker.cc` in Chromium); an offer no session answered within 2 hours counts as put off. A proposal to test one of your own hooks takes the same three answers.
 
 Protective checks cover recognized Claude tool calls and Git objects within the local scan budget. An opaque command or oversized transfer may require separate inspection. The audit shows which decisions you have reviewed. Advisory trials compare session outcomes such as requests for clarification. One catalog trial can run at a time in a project. Computed checks can run together.
+
+## How automatic offers are selected
+
+The agent must support the piece. The initial setup window starts at the first offer in a folder. During that window a missing protection can be suggested before any incident. A postponed offer keeps its retry schedule. Ordinary shell calls never establish a need. For workflow suggestions the default is repeated evidence in the same project. The thresholds and exceptions for direct findings, explicit preferences and detectors that already require repetition live in `scripts/catalog.py` (`SETUP_WINDOW`, `REPEATED_NEED`, `DIRECT`, `eligible`). Manual choices and enforcement are independent.
+
+An external harness can declare overlap without the plugin executing or guessing the behavior of its hooks. Put `self-improving-harness.json` beside the script registered in the agent's user-level PreToolUse configuration. For example, for a Bash matcher calling `bash /opt/tools/protect.sh` use this file.
+
+```json
+{
+  "protect.sh": [
+    {"matcher": "Bash", "pieces": ["dangerous-command"]}
+  ]
+}
+```
+
+The file maps script names to lists of rules. The tool matcher and argument list (`args`, empty by default) must match exactly. For a dispatcher, `target` names a sibling script that must exist and be one of the arguments. Optional `requires` values are `protected-default` (the project's `.claude/policy.json` protects its default branch) and `primary-worktree` (also requires a worktree). Unknown conditions, missing files and ambiguous local policy overrides leave the offer available. This declaration suppresses a suggestion only. It does not certify equivalent protection, enable a piece or turn one off.
 
 ## Start a pilot
 

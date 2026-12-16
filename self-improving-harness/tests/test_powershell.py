@@ -145,7 +145,7 @@ class RepoCommands(unittest.TestCase):
         self.assertIn("repository token", self.reason("PowerShell", "git push origin main"))
         self.assertIn("subagent", self.reason("PowerShell", "git commit -m x", agent_id="a1", agent_type="Explore"))
         signals = {r[0] for r in self.db.execute("SELECT signal FROM catalog_signals WHERE project=?", (str(self.repo),))}
-        self.assertIn("commands", signals)
+        self.assertNotIn("commands", signals)
 
 
 class OfficeCommands(Folder):
