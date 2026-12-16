@@ -204,29 +204,6 @@ def _csv(raw, name):
             "sheets": [sheet.facts()], "truncated": truncated}
 
 
-def present(folder, limit=2000):
-    """Whether a spreadsheet sits in the folder or one level below, within `limit` entries."""
-    seen = 0
-    pending = [(Path(folder), 0)]
-    while pending:
-        current, depth = pending.pop()
-        try:
-            entries = list(current.iterdir())
-        except OSError:
-            continue
-        for entry in entries:
-            seen += 1
-            if seen > limit:
-                return False
-            if entry.name.startswith("."):
-                continue
-            if entry.suffix.lower() in SUFFIXES | {".xls"}:
-                return True
-            if depth < 1 and entry.is_dir() and not entry.is_symlink():
-                pending.append((entry, depth + 1))
-    return False
-
-
 def summary(path):
     """Facts about one spreadsheet, or None for a file this module does not read (another type,
     too large, unreadable, or locked by the program that has it open)."""

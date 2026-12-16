@@ -1,6 +1,6 @@
 {
   "name": "self-improving-harness",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "Choose project protections and workflow rules for Claude Code and Codex, and measure optional Claude Code hooks with local trials. Review results in either agent.",
   "keywords": [
     "hooks",

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.0 (2026-12-16)
+
+- Offer preventive protections during setup without treating shell commands as evidence of danger. Keep the user's choices, retry schedule and manual controls.
+- Check agent support, existing settings, protections included with autonomy and coverage declared by installed hooks before suggesting a piece.
+- Require repeated local evidence for workflow suggestions. Exclude historical command counts and reports pooled across projects.
+
 ## 0.12.0 (2026-12-15)
 
 Renamed from harness-trials to self-improving-harness, after the maintainer's agenda the plugin grew out of. `harness-trials` was the pilot's working name (ROADMAP.md, Pilot decisions).

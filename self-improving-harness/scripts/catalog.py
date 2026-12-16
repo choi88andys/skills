@@ -23,6 +23,7 @@ import metrics
 import notify
 import outbound
 import protection
+import provided
 import sheets
 import subagents
 import texts
@@ -32,6 +33,11 @@ import workflows
 from runner import DAY, held_out
 
 WEEKLY_OFFERS = 2
+SETUP_WINDOW = 7 * DAY
+REPEATED_NEED = 2
+PREVENTION = "safety-setup"
+TEST_REQUEST = re.compile(r"테스트.{0,16}(돌려|실행|확인|통과)|\b(?:run|check|verify) (?:the )?tests?\b", re.I)
+EVIDENCE_REQUEST = re.compile(r"(근거|증거).{0,12}(보여|확인|있어|어디)|\b(?:show|check) (?:the )?(?:evidence|proof)\b", re.I)
 # The wait before an offer comes back after the 1st, 2nd, 3rd and every later "later": Chrome's
 # cooldown for a sign-in prompt the person closed, which Google documents for FedCM and One Tap
 # (developer.chrome.com/docs/identity/fedcm/customization; Chromium
@@ -293,7 +299,7 @@ NEW_PIECES = (
           "latest message asks for a send or says yes right after Claude asked to send.", "",
           plain="A chat message, mail, comment or invitation that other people receive is sent only when your "
                 "latest message says to send it. Until then Claude shows you the draft."),
-    Entry("spreadsheet-check", "hook", "verification", "computed", "spreadsheets",
+    Entry("spreadsheet-check", "hook", "verification", "computed", "sheet-edits",
           "After a tool changes an xlsx, csv or tsv file, report its rows and amount totals before and after, "
           "lost leading zeros, ID columns stored as numbers, changed columns, broken Korean text, a CSV Excel "
           "will misread, and formulas replaced by values.", SHEETS_INSTRUCTION,
@@ -312,9 +318,8 @@ NEW_PIECES = (
           plain="Claude asks a few short questions about your work, such as your role and the programs and units "
                 "you use, and saves the answers where every conversation reads them, so it answers for you without "
                 "being told again.", shows=DEV_TERMS, everywhere=True),
-    # Offered in a folder without Git, and anywhere once the person told about-me they do not write code:
-    # Git alone does not tell a developer, since someone else may have set the folder up.
-    Entry("plain-words", "rule", "communication", "reasks", "nogit",
+    # The person's answer takes precedence over an inference from their requests.
+    Entry("plain-words", "rule", "communication", "reasks", "reasks",
           "Count sessions with a request for another explanation.", PLAIN_INSTRUCTION,
           plain="Claude explains without commands or technical terms, and mentions a feature when it would "
                 "help you.", also=(NON_DEVELOPER,)),
@@ -433,7 +438,7 @@ PIECES = (
     Entry("secret-before-push", "hook", "safety", "safety", "git",
           "Check outgoing Git history for recognizable credentials before a push.", "",
           plain="Before your work is sent to a shared server, it is checked for passwords and keys it can recognize, and the send stops if one is found."),
-    Entry("dangerous-command", "hook", "safety", "safety", "commands",
+    Entry("dangerous-command", "hook", "safety", "safety", PREVENTION,
           "Stop recognized destructive shell operations and suspicious outgoing transfers.", "",
           plain="A recognized command that would delete work beyond recovery, or send your files off the computer, is stopped before it runs."),
     Entry(REPEATED, "hook", "workflow", "computed", REPEATED,
@@ -449,10 +454,10 @@ PIECES = (
     Entry("main-checkout", "hook", "concurrent work", "safety", "git",
           "Keep a primary protected checkout on its branch during branch switches.", "",
           plain="Your main project folder stays on its main line, so switching tasks never leaves it on half-done work."),
-    Entry("test-outcomes", "hook", "verification", "safety", "git",
+    Entry("test-outcomes", "hook", "verification", "safety", "test-requests",
           "Require a successful run of your chosen test command after project changes.", "",
           plain="After changing the project, Claude runs your tests and sees them pass before it says the work is done."),
-    Entry("instruction-change", "hook", "context", "reasks", "instructions",
+    Entry("instruction-change", "hook", "context", "reasks", "instruction-edits",
           "Compare loaded instructions with their current files and flag changes.", "",
           plain="Claude is told when its instruction files changed during the session, so it does not keep following old rules."),
     Entry("compaction-checkpoint", "hook", "context", "reasks", "compact",
@@ -464,7 +469,7 @@ PIECES = (
     Entry("investigation", "skill", "verification", "handbacks", "debugging",
           "Test a root-cause hypothesis before editing and verify the original symptom.", workflows.INVESTIGATION,
           plain="When something is broken, Claude confirms the cause before changing anything, then checks that the original problem is gone."),
-    Entry("unbacked-claims", "hook", "verification", "safety", "git",
+    Entry("unbacked-claims", "hook", "verification", "safety", "evidence-requests",
           "At the end of a turn, find a reply that says tests or CI passed, or promises later work, with "
           "nothing in the turn behind it. It only records until you turn blocking on.", "",
           plain="Notes a reply that says tests passed or promises later work when nothing Claude did backs it. It only takes notes until you ask it to stop such replies."),
@@ -480,8 +485,16 @@ PIECES = (
     ANSWER,
     *BASICS,
 )
-# Pieces a Codex hook cannot run: it cannot read a subagent's task or tell which subagent ran a command.
-CLAUDE_ONLY = ("subagent-questions", "subagent-readonly")
+# Pieces a Codex hook cannot run: it lacks exit codes and subagent task and caller details.
+CLAUDE_ONLY = ("test-outcomes", "subagent-questions", "subagent-readonly",
+               # Only Claude supplies instruction attachments, PreCompact and Read events.
+               "instruction-change", "compaction-checkpoint", "scan-totals", "whole-file")
+# Setup and specific findings have their own evidence. A new workflow defaults to requiring
+# repeated observations here, even when its detector would match a single event.
+NEEDS_GIT = {"test-outcomes", "commit-review", "rule-references"}
+SETUP = {"secret-before-push", "dangerous-command", "protected-write", "main-checkout", "file-history", "send-guard"}
+DIRECT = {ABOUT_ME, "work-folder", "reply-language", "pdf-tools", "excel-open", "keep-originals",
+          "subagent-questions", "subagent-readonly", AUTONOMY, "routines", "standing-rules", REPEATED}
 EVERYWHERE = frozenset(entry.id for entry in PIECES if entry.everywhere)
 # Pieces whose catalog list row shows what they recorded: how often their instruction went to Claude.
 RECORDED = (REPEATED, ABOUT_ME, "restate-goal", "samples-first", "brief-first", "work-folder", "fresh-start",
@@ -771,8 +784,7 @@ def signals(db, scope):
     count_repeats(db, scope, store=True)   # commands that left the 30-day window no longer count
     count_rules(db, scope, store=True)
     permission_waits(db, scope)
-    latest = db.execute("SELECT report FROM snapshots ORDER BY day DESC LIMIT 1").fetchone()
-    result = {"install"}
+    result = {PREVENTION}
     result.update(r[0] for r in db.execute("SELECT signal FROM catalog_signals WHERE project=?", (scope,)))
     if (Path(scope) / ".git").exists():
         result.add("git")
@@ -781,16 +793,12 @@ def signals(db, scope):
     typed = db.execute("SELECT value FROM metadata WHERE key='typed_language'").fetchone()
     if texts.language(db) == "ko" or (typed and typed[0] in LANGUAGES):
         result.add("other-language")
-    if any((Path(scope) / name).is_file() for name in ("AGENTS.md", "CLAUDE.md", ".claude/CLAUDE.md")):
-        result.add("instructions")
     if not about.written():
         result.add(ABOUT_ME)
     if habits.loose_folder(scope, Path.home()):
         result.add(LOOSE_FOLDER)
     if db.execute("SELECT 1 FROM metadata WHERE key=?", (NON_DEVELOPER,)).fetchone():
         result.add(NON_DEVELOPER)
-    if latest:
-        result.update(k for k, v in json.loads(latest[0]).items() if isinstance(v, int) and v > 0)
     return result
 
 
@@ -862,14 +870,9 @@ def session_started(db, event):
 
 
 def observed(db, scope, signal):
-    """How often the plugin saw a signal: counted here, or in the latest daily report. None for a fact
-    about the folder, such as having no Git, which has no count."""
+    """Offer evidence belongs to this folder. Daily snapshots pool unrelated projects."""
     row = db.execute("SELECT count FROM catalog_evidence WHERE project=? AND signal=?", (scope, signal)).fetchone()
-    if row:
-        return row[0]
-    latest = db.execute("SELECT report FROM snapshots ORDER BY day DESC LIMIT 1").fetchone()
-    value = json.loads(latest[0]).get(signal) if latest else None
-    return value if isinstance(value, int) and value > 0 else None
+    return row[0] if row else None
 
 
 REPLY_RULE = re.compile(
@@ -880,18 +883,27 @@ REPLY_RULE = re.compile(
 IMPORT = re.compile(r"(?:^|\s)@((?:~|\.{1,2})?/?[^\s`'\"]+\.md)\b")
 
 
-def reply_language_set(scope):
-    """Whether Claude already replies in a chosen language: Claude Code's language setting, or an
-    instruction file the session loads, with the files it imports, that names the reply language.
-    reply-language would only add the same instruction twice there."""
-    for settings in (environment.claude_home() / "settings.json", Path(scope) / ".claude" / "settings.json",
-                     Path(scope) / ".claude" / "settings.local.json"):
-        try:
-            if json.loads(settings.read_text(encoding="utf-8")).get("language"):
-                return True
-        except (OSError, ValueError, AttributeError):
-            pass
-    queue = [(Path(p), 0) for p in environment.instructions(scope) if Path(p).suffix == ".md"]
+ANSWER_RULE = re.compile(r"lead with the answer|(?:답|결론)(?:을|부터)?\s*먼저.{0,16}(?:문장|말해)", re.I)
+
+
+def reply_language_set(scope, agent="claude"):
+    """Check the language setting and instructions used by the agent making this offer."""
+    if agent == "claude":
+        for settings in (environment.claude_home() / "settings.json", Path(scope) / ".claude" / "settings.json",
+                         Path(scope) / ".claude" / "settings.local.json"):
+            try:
+                if json.loads(settings.read_text(encoding="utf-8")).get("language"):
+                    return True
+            except (OSError, ValueError, AttributeError):
+                pass
+    return instructed(scope, agent, REPLY_RULE)
+
+
+def instructed(scope, agent, rule):
+    """Check global and project instructions, following imports only in Claude Code."""
+    paths = ([environment.codex_home() / "AGENTS.md", Path(scope) / "AGENTS.md"] if agent == "codex" else
+             [environment.claude_home() / "CLAUDE.md", Path(scope) / "CLAUDE.md", Path(scope) / ".claude/CLAUDE.md"])
+    queue = [(p, 0) for p in paths]
     seen = set()
     while queue and len(seen) < 30:
         path, depth = queue.pop(0)
@@ -903,9 +915,9 @@ def reply_language_set(scope):
             text = path.read_text(encoding="utf-8", errors="replace")[:256_000]
         except OSError:
             continue
-        if REPLY_RULE.search(text):
+        if rule.search(text):
             return True
-        if depth < 5:   # Claude Code follows imports up to five hops
+        if agent == "claude" and depth < 5:   # Claude Code follows imports up to five hops
             queue += [(Path(target) if target.startswith("~") else path.parent / target, depth + 1)
                       for target in IMPORT.findall(text)]
     return False
@@ -927,11 +939,17 @@ def eligible(db, scope, matches, agent):
                   UNION SELECT piece FROM catalog_offers WHERE project=? AND session IS NOT NULL""", (scope, scope))}
     # A piece asked once for the computer is chosen for every folder once it is on in one.
     chosen |= EVERYWHERE.intersection(r[0] for r in db.execute("SELECT DISTINCT piece FROM catalog_choices WHERE enabled=1"))
+    if on_anywhere(db, AUTONOMY):
+        chosen.update(guards(scope))
+    chosen.update(provided.pieces(scope, agent))
     held = {r[0] for r in db.execute("SELECT piece FROM catalog_asks WHERE project=? AND (never=1 OR until>?)",
                                       (scope, now))}
     held |= EVERYWHERE.intersection(r[0] for r in db.execute(
         "SELECT piece FROM catalog_asks WHERE project='' AND (never=1 OR until>?)", (now,)))
     skip = CLAUDE_ONLY if agent == "codex" else ()
+    first = db.execute("SELECT value FROM metadata WHERE key=?", ("setup:" + scope,)).fetchone()
+    setup = not first or now < first[0] + SETUP_WINDOW
+    postponed = {row[0] for row in db.execute("SELECT piece FROM catalog_asks WHERE project=?", (scope,))}
     trial_running = db.execute("""SELECT 1 FROM catalog_choices c JOIN trials t ON c.trial=t.piece
         WHERE c.project=? AND c.enabled=1 AND t.state='running' AND t.choice IS NULL""", (scope,)).fetchone()
     found = []
@@ -939,13 +957,29 @@ def eligible(db, scope, matches, agent):
         if entry.id in chosen or entry.id in held or entry.id in skip or not matches.intersection((entry.detector,
                                                                                                     *entry.also)):
             continue
+        if entry.id in NEEDS_GIT and "git" not in matches:
+            continue
         if entry.id in basic_rules.TERMINAL and not (environment.cjk_locale() or "broken-glyphs" in matches):
             continue
         if entry.trial and trial_running:
             continue
-        if entry.id == "reply-language" and reply_language_set(scope):
+        if entry.id == "reply-language" and reply_language_set(scope, agent):
             continue
-        found.append((shown_signal(db, scope, entry, matches)[1] is None, order, entry))
+        if entry.id == "answer-first" and instructed(scope, agent, ANSWER_RULE):
+            continue
+        if entry.id == AUTONOMY and provided.already_autonomous(agent):
+            continue
+        signal, count = shown_signal(db, scope, entry, matches)
+        if entry.id in SETUP:
+            # Keep a promised retry after "later", even after initial setup.
+            if not setup and entry.id not in postponed:
+                continue
+        elif entry.kind != "check" and entry.id not in DIRECT and signal != NON_DEVELOPER:
+            if (count or 0) < REPEATED_NEED:
+                continue
+        # In a folder without Git the first setup step is a recoverable copy.
+        rank = len(ENTRIES) if signal == PREVENTION and "nogit" in matches else order
+        found.append((count is None, rank, entry))
     return [entry for _, _, entry in sorted(found, key=lambda item: item[:2])]
 
 
@@ -981,17 +1015,15 @@ def _offer(db, scope, session, lang, agent):
     if count >= WEEKLY_OFFERS:
         return None
     matches = signals(db, scope)
-    if "nogit" in matches and "spreadsheets" not in matches and sheets.present(scope):
-        db.execute("INSERT OR IGNORE INTO catalog_signals VALUES(?,?)", (scope, "spreadsheets"))
-        matches.add("spreadsheets")
     candidates = eligible(db, scope, matches, agent)
     if not candidates:
         return None
     db.execute("DELETE FROM catalog_offer_log WHERE instant<?", (now - 30 * DAY,))
-    return _make_offer(db, scope, session, lang, candidates[0], matches)
+    db.execute("INSERT OR IGNORE INTO metadata VALUES(?,?)", ("setup:" + scope, now))
+    return _make_offer(db, scope, session, lang, candidates[0], matches, agent)
 
 
-def _make_offer(db, scope, session, lang, entry, matches):
+def _make_offer(db, scope, session, lang, entry, matches, agent="claude"):
     """Bind an offer for `entry` to this session, so its next prompt answers it, and word it."""
     now = time.time()
     row = db.execute("SELECT declines FROM catalog_asks WHERE project=? AND piece=?",
@@ -1000,7 +1032,8 @@ def _make_offer(db, scope, session, lang, entry, matches):
     db.execute("INSERT INTO catalog_offer_log VALUES(?)", (now,))
     step = min(row[0] if row else 0, len(LATER) - 1)
     shown = texts.shown_language(entry.id, lang)
-    return texts.offer(entry, shown, entry.trial, evidence(db, scope, entry, shown, matches), step, Path(scope).name)
+    return texts.offer(entry, shown, entry.trial, evidence(db, scope, entry, shown, matches),
+                       step, Path(scope).name, agent)
 
 
 def follow_up(db, scope, session, piece, agent="claude"):
@@ -1012,7 +1045,7 @@ def follow_up(db, scope, session, piece, agent="claude"):
     entry = ENTRIES[piece]
     if entry not in eligible(db, scope, matches, agent):
         return None
-    return _make_offer(db, scope, session, texts.language(db), entry, matches)
+    return _make_offer(db, scope, session, texts.language(db), entry, matches, agent)
 
 
 def answer(db, scope, session, prompt):
@@ -1162,18 +1195,20 @@ def operational_signals(db, scope, event):
         matches.append("compact")
     elif name == "PreToolUse" and tool == "Agent":
         matches.append("subagents")   # the subagent pieces are offered once this project uses one
-    elif name == "PreToolUse" and tool in protection.SHELL_TOOLS:
-        matches.append("commands")    # dangerous-command is offered once Claude runs commands here
     elif name == "UserPromptSubmit":
         texts.remember(db, prompt)
+        if metrics.is_reask(prompt):
+            matches.append("reasks")
+        if TEST_REQUEST.search(prompt):
+            matches.append("test-requests")
+        if EVIDENCE_REQUEST.search(prompt):
+            matches.append("evidence-requests")
         if workflows.BUG.search(prompt):
             matches.append("debugging")
         if BROKEN_GLYPHS.search(prompt):
             matches.append("broken-glyphs")
         if workflows.COMMIT.search(prompt):
             matches.append("commit")
-        if SHEET_WORDS.search(prompt):
-            matches.append("spreadsheets")
         if correction(prompt):
             matches.append(CORRECTIONS)
         if bulk_request(prompt):
@@ -1192,8 +1227,11 @@ def operational_signals(db, scope, event):
             matches.append(SEND_CHECKS)
     elif name == "PostToolUse":
         path = (event.get("tool_input") or {}).get("file_path") or ""
-        if Path(path).suffix.lower() in sheets.SUFFIXES:
-            matches.append("spreadsheets")
+        if tool in protection.EDIT_TOOLS:
+            if Path(path).name in ("AGENTS.md", "CLAUDE.md"):
+                matches.append("instruction-edits")
+            if Path(path).suffix.lower() in sheets.SUFFIXES:
+                matches.append("sheet-edits")
         if tool == "Read" and Path(path).suffix.lower() in workfiles.SCANS:
             matches.append(SCAN_READS)
         if tool == "Read" and partial_read(event):

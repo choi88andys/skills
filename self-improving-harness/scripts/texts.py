@@ -151,15 +151,17 @@ NO = re.compile(rf"^[^\w?？]*{NO_WORDS}[\s,.!~]*$", re.IGNORECASE)
 WAITS = {"en": ("2 hours", "a day", "a week", "4 weeks"), "ko": ("2시간", "하루", "1주일", "4주")}
 # What an offer rests on: what the plugin counted here ({n} times), or a fact about the folder.
 SEEN = {
-    "commands": ("Claude ran commands here {n} times.", "Claude가 이 폴더에서 명령을 {n}번 실행했어요."),
-    "repeated-commands": ("Long commands Claude typed out again in 3 or more conversations here: {n}.",
-                          "Claude가 이 폴더의 대화 3개 이상에서 같은 긴 명령을 다시 쓴 것이 {n}가지 있어요."),
+    "test-requests": ("Requests here to run or check tests: {n}.", "여기서 테스트 실행이나 확인을 {n}번 요청하셨어요."),
+    "evidence-requests": ("Requests here to check or show evidence: {n}.", "여기서 근거 확인을 {n}번 요청하셨어요."),
+    "instruction-edits": ("Edits to instruction files here: {n}.", "여기서 지시 파일을 {n}번 수정했어요."),
+    "repeated-commands": ("Long commands repeated in 3 or more conversations here: {n}.",
+                          "이 폴더의 대화 3개 이상에서 같은 긴 명령을 다시 쓴 것이 {n}가지 있어요."),
     "debugging": ("You asked to fix something broken {n} times.", "고장 난 것을 고쳐 달라는 요청이 {n}번 있었어요."),
     "commit": ("You asked for a commit {n} times.", "커밋해 달라는 요청이 {n}번 있었어요."),
     "subagents": ("Claude handed work to a helper {n} times.", "Claude가 도우미에게 일을 {n}번 맡겼어요."),
     "compact": ("A long conversation was shortened {n} times.", "긴 대화를 {n}번 줄였어요."),
     "broken-glyphs": ("You said characters looked broken {n} times.", "글자가 깨져 보인다는 말씀이 {n}번 있었어요."),
-    "spreadsheets": ("Excel or CSV work came up here {n} times.", "이 폴더에서 엑셀이나 CSV 작업이 {n}번 있었어요."),
+    "sheet-edits": ("Spreadsheet edits here: {n}.", "이 폴더에서 스프레드시트를 {n}번 수정했어요."),
     "reasks": ("Recent conversations had {n} requests for another explanation.",
                "최근 대화에서 다시 설명해 달라는 요청이 {n}번 있었어요."),
     "corrections": ("Short edit requests or corrections such as \"no, that's not it\" came up here {n} times.",
@@ -168,13 +170,13 @@ SEEN = {
              "이 폴더에서 여러 파일이나 row를 한꺼번에 바꾸는 일이 {n}번 있었어요."),
     "drafting": ("You asked for a plan or PRD without a reference file {n} times.",
                  "참고 파일 없이 기획서나 PRD를 써 달라는 요청이 {n}번 있었어요."),
-    "dev-terms": ("Claude's replies here used developer terms {n} times, such as {examples}.",
-                  "이 폴더에서 Claude의 답에 개발 용어가 {n}번 나왔어요(예: {examples})."),
+    "dev-terms": ("Replies here used developer terms {n} times, such as {examples}.",
+                  "이 폴더에서 답변에 개발 용어가 {n}번 나왔어요(예: {examples})."),
     "repeat-corrections": ("Conversations here with two corrections in a row: {n}.",
                            "이 폴더에서 정정이 연달아 두 번 나온 대화가 {n}번 있었어요."),
     "long-sessions": ("Conversations here that went past 20 messages: {n}.", "이 폴더에서 메시지가 20번을 넘은 대화가 {n}번 있었어요."),
-    "slow-replies": ("Answers you gave more than 3 minutes after Claude finished: {n}.",
-                     "Claude가 답을 마치고 3분 넘게 지나서 답한 일이 {n}번 있었어요."),
+    "slow-replies": ("Answers you gave more than 3 minutes after a reply: {n}.",
+                     "답변을 받고 3분 넘게 지나서 답한 일이 {n}번 있었어요."),
     "period-steps": ("Conversations here with a multi-step request naming a month or a period: {n}.",
                      "이 폴더에서 월이나 기간을 넣은 여러 단계 요청이 {n}개 대화에서 있었어요."),
     "repeated-rules": ("The same standing instruction came up in 3 or more conversations here: {n}.",
@@ -192,8 +194,8 @@ SEEN = {
                        "이 폴더에서 cell 색을 말한 스프레드시트 요청이 {n}번 있었어요."),
     "float-money": ("Scripts here that wrote a spreadsheet with round() or float(): {n}.",
                     "이 폴더에서 반올림 규칙 없이 금액을 계산해 파일에 쓴 스크립트가 {n}번 있었어요."),
-    "long-pdfs": ("PDFs here over 10 pages that Claude cannot read in parts yet: {n}.",
-                  "이 폴더에 Claude가 아직 나눠 읽지 못하는 10쪽 넘는 PDF가 {n}개 있어요."),
+    "long-pdfs": ("PDFs here over 10 pages without a tool to split them: {n}.",
+                  "이 폴더에 아직 나눠 읽지 못하는 10쪽 넘는 PDF가 {n}개 있어요."),
     "doc-requests": ("Requests here to draft a document: {n}.", "이 폴더에서 문서를 써 달라는 요청이 {n}번 있었어요."),
     "permission-waits": ("In the last 7 days Claude stopped {n} times to wait for your permission.",
                          "지난 7일 동안 Claude가 허락을 기다리며 멈춘 일이 {n}번 있었어요."),
@@ -203,11 +205,10 @@ SEEN = {
                     "이 폴더에서 보내기 전에 확인하거나 보내기를 멈춘 일이 {n}번 있었어요."),
 }
 FACTS = {
-    "spreadsheets": ("This folder holds Excel or CSV files.", "이 폴더에 엑셀이나 CSV 파일이 있어요."),
+    "safety-setup": ("This is a preventive setup option. No risky command needs to have occurred.",
+                     "처음 설정할 때 안내하는 예방 기능이에요. 위험한 명령을 발견했다는 뜻은 아니에요."),
     "git": ("This folder keeps its history in Git.", "이 폴더는 Git으로 기록을 관리해요."),
     "nogit": ("This folder has no version history such as Git.", "이 폴더에는 Git 같은 버전 기록이 없어요."),
-    "instructions": ("This folder has an instruction file (CLAUDE.md or AGENTS.md).",
-                     "이 폴더에 지시 파일(CLAUDE.md나 AGENTS.md)이 있어요."),
     "about-me": ("No note about your work has been saved with this feature yet.", "아직 이 기능으로 적어 둔 내용이 없어요."),
     "non-developer": ("You said you do not write code.", "코드를 쓰지 않는다고 하셨어요."),
     "loose-folder": ("This conversation started outside a work folder, such as the home folder or the Desktop.",
@@ -371,6 +372,11 @@ def reply_kind(prompt):
     return None
 
 
+def _actor(text, agent):
+    """Localize the actor only in feature copy, keeping product names and source attributions intact."""
+    return re.sub(r"Claude(?! Code)", "Codex", text) if agent == "codex" else text
+
+
 def observation(signal, count, lang, typed=None, rule=False, examples=()):
     """What was seen that the offer rests on, in one sentence, or "" when nothing was. `examples` names
     what was counted, where the sentence lists some."""
@@ -391,7 +397,7 @@ def reason(piece, lang):
     return pair[1 if lang == "ko" else 0] if pair else ""
 
 
-def offer(entry, lang, trial, evidence="", step=0, folder=""):
+def offer(entry, lang, trial, evidence="", step=0, folder="", agent="claude"):
     """An offer: what changes for the person, what it rests on, and the three answers to it. A piece
     asked once for the computer says so; in Korean, one for a folder names it, since a person new to
     the terminal rarely knows which folder it is in (first-reader test, 2026-12-14)."""
@@ -399,13 +405,13 @@ def offer(entry, lang, trial, evidence="", step=0, folder=""):
         terms = TERMS["ko"] if trial else ""
         why = f"\n근거: {evidence}" if evidence else ""
         where = "이 컴퓨터에서" if entry.everywhere else (f"이 폴더({folder})에서" if folder else "이 폴더에서")
-        return (f"{where} '{NAMES_KO[entry.id]}' 기능을 켤까요? {PLAIN_KO[entry.id]}{terms}{why}\n"
+        return (f"{where} '{NAMES_KO[entry.id]}' 기능을 켤까요? {_actor(PLAIN_KO[entry.id], agent)}{terms}{why}\n"
                 f"'네'라고 하면 켜요. '나중에'라고 하면 {WAITS['ko'][step]} 뒤에 다시 물어볼게요. "
                 "이 제안을 다시 받지 않으려면 '다시 묻지 마세요'라고 답해 주세요.")
     description = entry.plain or (entry.instruction if entry.kind == "check" else entry.check)
     why = f"\nWhy: {evidence}" if evidence else ""
     where = "on this computer" if entry.everywhere else "in this project"
-    return (f"Turn on {entry.id} {where}? {description}{TERMS['en'] if trial else ''}{why}\n"
+    return (f"Turn on {entry.id} {where}? {_actor(description, agent)}{TERMS['en'] if trial else ''}{why}\n"
             f"Reply yes to turn it on, later to be asked again in {WAITS['en'][step]}, or never to stop asking.")
 
 
