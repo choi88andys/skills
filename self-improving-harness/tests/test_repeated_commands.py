@@ -72,11 +72,11 @@ class RepeatedCommands(Folder):
         self.ran("s3")
         message = catalog.offer(self.db, self.scope, "o1")["systemMessage"]
         self.assertIn("Turn on repeated-commands", message)
-        self.assertIn("Long commands Claude typed out again in 3 or more conversations here: 1.", message)
+        self.assertIn("Long commands repeated in 3 or more conversations here: 1.", message)
         self.assertIn("(Claude Code docs)", message)
         korean = texts.offer(entry, "ko", False, catalog.evidence(self.db, self.scope, entry, "ko"))
         self.assertIn("'되풀이되는 명령을 스크립트로' 기능을 켤까요?", korean)
-        self.assertIn("근거: Claude가 이 폴더의 대화 3개 이상에서 같은 긴 명령을 다시 쓴 것이 1가지 있어요.", korean)
+        self.assertIn("근거: 이 폴더의 대화 3개 이상에서 같은 긴 명령을 다시 쓴 것이 1가지 있어요.", korean)
 
     def test_once_on_it_hints_once_a_session_and_records_a_return(self):
         self.enable(catalog.REPEATED)

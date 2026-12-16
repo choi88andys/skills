@@ -24,6 +24,9 @@ class CatalogTest(unittest.TestCase):
         with trials.database() as db:
             self.assertIsNone(catalog.dispatch(db, self.event))
             db.execute("INSERT INTO snapshots VALUES('2026-01-01',?)", (json.dumps({"reasks": 3}),))
+            self.assertNotIn("reasks", catalog.signals(db, self.scope))
+            for _ in range(2):
+                catalog.dispatch(db, dict(self.event, prompt="explain again"))
             db.execute("INSERT INTO metadata VALUES('welcomed', 1)")
             with patch.dict(catalog.ENTRIES, {catalog.ANSWER.id: catalog.ANSWER}, clear=True):
                 offered = catalog.offer(db, self.scope, "one")["systemMessage"]

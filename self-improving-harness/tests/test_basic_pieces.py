@@ -69,7 +69,7 @@ class BasicPieces(Folder):
     def test_developer_terms_in_replies_are_its_evidence_never_its_gate(self):
         self.assertIn(catalog.ABOUT_ME, self.eligible())   # no reply yet, offered all the same
         order = self.eligible()
-        self.assertLess(order.index(catalog.ABOUT_ME), order.index("plain-words"))
+        self.assertNotIn("plain-words", order)
         self.only(catalog.ABOUT_ME)
         self.event("Stop", last_assistant_message="나머지는 블로그와 프로그램, 레포트에 넣었어요.")
         self.assertIsNone(catalog.observed(self.db, self.scope, catalog.DEV_TERMS))
@@ -78,9 +78,9 @@ class BasicPieces(Folder):
             "```python\nimport pandas\npandas.read_excel('a.xlsx')\n```"))
         self.assertEqual(catalog.observed(self.db, self.scope, catalog.DEV_TERMS), 4)
         message = self.offered()
-        self.assertIn("Claude's replies here used developer terms 4 times, such as 스크립트, 경로, 커밋.", message)
+        self.assertIn("Replies here used developer terms 4 times, such as 스크립트, 경로, 커밋.", message)
         entry = catalog.ENTRIES[catalog.ABOUT_ME]
-        self.assertIn("이 폴더에서 Claude의 답에 개발 용어가 4번 나왔어요(예: 스크립트, 경로, 커밋).",
+        self.assertIn("이 폴더에서 답변에 개발 용어가 4번 나왔어요(예: 스크립트, 경로, 커밋).",
                       catalog.evidence(self.db, self.scope, entry, "ko"))
         self.assertNotIn("pandas", "\n".join(self.db.iterdump()))   # counts of listed terms only
 

@@ -398,14 +398,24 @@ class Offers(Folder):
         self.assertIn("Turn on investigation", message)
         self.assertIn("Why: You asked to fix something broken 3 times.", message)
 
-    def test_commands_bring_the_dangerous_command_offer(self):
-        catalog.operational_signals(self.db, self.scope, {"hook_event_name": "PreToolUse", "tool_name": "Bash",
-                                                          "tool_input": {"command": "ls"}})
-        message = catalog.offer(self.db, self.scope, "s1")["systemMessage"]
-        self.assertIn("Turn on dangerous-command", message)
-        self.assertIn("Claude ran commands here 1 times", message)
+    def test_commands_do_not_trigger_or_prioritize_an_offer(self):
+        def candidates():
+            return catalog.eligible(self.db, self.scope, catalog.signals(self.db, self.scope), "codex")
 
-    def test_a_busy_registry_costs_the_command_count_not_the_decision(self):
+        before = candidates()
+        self.event("PreToolUse", tool_name="Bash", tool_input={"command": "git status"})
+        self.assertEqual(before, candidates())
+        catalog.bump(self.db, self.scope, "commands", 776)   # pre-upgrade data
+        self.assertEqual(before, candidates())
+        entry = catalog.ENTRIES["dangerous-command"]
+        self.assertIn(entry, before)
+        self.assertIn("preventive", catalog.evidence(self.db, self.scope, entry, "en"))
+        self.assertNotIn("776", catalog.evidence(self.db, self.scope, entry, "ko"))
+        catalog.offer(self.db, self.scope, "first")
+        with patch("time.time", return_value=time.time() + catalog.SETUP_WINDOW + 1):
+            self.assertNotIn(entry, candidates())
+
+    def test_a_busy_registry_does_not_cost_the_decision(self):
         self.enable("dangerous-command")
         self.db.commit()
         holder = __import__("sqlite3").connect(trials.data_dir() / "trials.sqlite3", timeout=1)
@@ -444,14 +454,20 @@ class Offers(Folder):
             message = catalog.offer(self.db, self.scope, "s2")["systemMessage"]
         self.assertIn("reply-language", message)
 
-    def test_a_folder_with_spreadsheets_is_offered_the_check(self):
+    def test_only_repeated_spreadsheet_edits_bring_the_check(self):
         (self.folder / "2026").mkdir()
         (self.folder / "2026" / "매입.xlsx").write_bytes(b"x")
         catalog.configure(self.db, self.scope, "file-history", True)
         catalog.configure(self.db, self.scope, "send-guard", True)
+        def edit():
+            self.event("PostToolUse", tool_name="Write", tool_input={"file_path": "매입.xlsx"})
+
+        edit()
+        self.assertNotIn("spreadsheet-check", catalog.offer(self.db, self.scope, "other")["systemMessage"])
+        edit()
         message = catalog.offer(self.db, self.scope, "s1")["systemMessage"]
         self.assertIn("Turn on spreadsheet-check", message)
-        self.assertIn("This folder holds Excel or CSV files.", message)
+        self.assertIn("Spreadsheet edits here: 2", message)
         with patch.object(history, "sync_detached") as first_copy:
             reply = app.answered(self.db, {"session_id": "s1", "cwd": self.scope, "prompt": "yes"})
         self.assertIn("spreadsheet-check", reply["systemMessage"])

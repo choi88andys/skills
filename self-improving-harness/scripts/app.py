@@ -87,8 +87,8 @@ def background(db):
 
 def folder_day(db, scope):
     """Once a day per folder, in the background: the basic-rule checks, the first full copy for
-    file-history (so the first prompt does not wait for it), its 30-day clean-up, and whether the
-    folder holds spreadsheets."""
+    file-history (so the first prompt does not wait for it), its 30-day clean-up, and the search for
+    long PDFs."""
     today = date.today().toordinal()
     if workflows_day(db, scope) == today:
         return
@@ -100,8 +100,6 @@ def folder_day(db, scope):
         history.sync(db, scope, reason="daily", mark=False)
         history.prune(db)
     found = history.walk(scope, 2.0) or []
-    if any(Path(rel).suffix.lower() in catalog.sheets.SUFFIXES for rel, _, _ in found):
-        db.execute("INSERT OR IGNORE INTO catalog_signals VALUES(?,?)", (scope, "spreadsheets"))
     # pdf-tools: at most 20 PDFs a day, each read at its start and end only.
     catalog.note_long_pdfs(db, scope, [Path(scope) / rel for rel, _, _ in found if rel.lower().endswith(".pdf")][:20])
 
@@ -271,7 +269,7 @@ def codex_catalog(db, event):
                     "protection cannot judge it. Send the edit as a patch with file headers."}}
     hints = []
     for one in events:
-        result = catalog.dispatch(db, one, skip=("test-outcomes", *catalog.CLAUDE_ONLY), agent="codex")
+        result = catalog.dispatch(db, one, skip=catalog.CLAUDE_ONLY, agent="codex")
         if not result:
             continue
         out = result.get("hookSpecificOutput") or {}
