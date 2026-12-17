@@ -32,6 +32,20 @@ import trials
 
 
 class TrialTest(unittest.TestCase):
+    def test_feedback_separates_consent_new_topics_and_reported_failures(self):
+        from collections import Counter
+        for previous in ("작성한 메일을 고객에게 보내도 될까요?", "배포할까요?", "May I send this?"):
+            self.assertFalse(metrics.is_handback("네", previous))
+        self.assertTrue(metrics.is_handback("네", "테스트를 실행할까요?"))
+        self.assertFalse(metrics.is_reask("이해했어. 다음 주제인 캐시 무효화도 쉽게 설명해줘."))
+        self.assertTrue(metrics.is_reask("무슨 말이야? 쉽게 설명해줘."))
+        result = Counter()
+        metrics.feedback(result, "아니, 그게 아니라 두 번째 파일", "Done")
+        metrics.feedback(result, "여전히 안 돼", "Fixed")
+        self.assertEqual((result["corrections"], result["recurrences"]), (1, 1))
+        self.assertEqual(app.catalog.ENTRIES["commit-review"].effect, "corrections")
+        self.assertEqual(app.catalog.ENTRIES["investigation"].effect, "recurrences")
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

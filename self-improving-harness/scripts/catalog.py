@@ -463,10 +463,10 @@ PIECES = (
     Entry("compaction-checkpoint", "hook", "context", "reasks", "compact",
           "Save a local checkpoint and restore it after compaction.", "",
           plain="When a long conversation is shortened to make room, your decisions and exact words are saved first and given back after, so you need not repeat them."),
-    Entry("commit-review", "skill", "verification", "handbacks", "commit",
+    Entry("commit-review", "skill", "verification", "corrections", "commit",
           "Score the staged diff and review changes that meet the risk criteria.", "",
           plain="Before Claude saves a change to the project history (a commit), a risky change is reviewed first."),
-    Entry("investigation", "skill", "verification", "handbacks", "debugging",
+    Entry("investigation", "skill", "verification", "recurrences", "debugging",
           "Test a root-cause hypothesis before editing and verify the original symptom.", workflows.INVESTIGATION,
           plain="When something is broken, Claude confirms the cause before changing anything, then checks that the original problem is gone."),
     Entry("unbacked-claims", "hook", "verification", "safety", "evidence-requests",
@@ -1523,9 +1523,11 @@ def remember_rule(db, scope, sid, prompt):
 def count_rules(db, scope, store=False):
     """How many standing instructions were given in RULE_SESSIONS or more conversations here within
     REPEAT_WINDOW; `store` keeps it as this project's signal and count."""
+    # Older hashes collapsed conflicting values. They cannot support a new recommendation.
     repeated, = db.execute("""SELECT count(*) FROM (SELECT shape FROM catalog_rules WHERE project=? AND instant>=?
+                              AND shape GLOB ?
                               GROUP BY shape HAVING count(*)>=?)""",
-                           (scope, time.time() - REPEAT_WINDOW, RULE_SESSIONS)).fetchone()
+                           (scope, time.time() - REPEAT_WINDOW, habits.RULE_VERSION + "*", RULE_SESSIONS)).fetchone()
     if store:
         db.execute("DELETE FROM catalog_signals WHERE project=? AND signal=?", (scope, REPEATED_RULES))
         db.execute("DELETE FROM catalog_evidence WHERE project=? AND signal=?", (scope, REPEATED_RULES))

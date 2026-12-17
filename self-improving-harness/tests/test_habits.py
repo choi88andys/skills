@@ -171,6 +171,19 @@ class Habits(Folder):
         self.assertIn("Routines in this folder: 월말.", hint)
         self.assertEqual(self.context(self.prompt("이 파일 열어 줘", "s4")), "")
 
+    def test_conflicting_values_and_legacy_hashes_cannot_trigger_an_offer(self):
+        for i in range(catalog.RULE_SESSIONS):
+            self.db.execute("INSERT INTO catalog_rules VALUES(?,?,?,?,0)",
+                            (self.scope, "old-vat", str(i), time.time()))
+        for i, prompt in enumerate(("부가세 포함", "부가세 별도", "부가세 제외", "부가세 포함하지 마",
+                                    "소수점 둘째 자리", "소수점 셋째 자리", "소수점 1자리",
+                                    "YYYY-MM-DD", "YYYY/MM/DD", "YYYYMMDD")):
+            self.prompt(prompt, f"session{i}")
+        self.assertEqual(catalog.count_rules(self.db, self.scope), 0)
+        self.prompt("소수점 두 자리로", "again")
+        self.prompt("소수점 2자리로", "again2")
+        self.assertEqual(catalog.count_rules(self.db, self.scope), 1)
+
     def test_standing_rules_count_one_rule_in_any_wording_and_keep_only_a_hash(self):
         for session, prompt in (("s1", "금액은 원 단위로 맞춰 줘"), ("s2", "원 단위로 해 줘"), ("s3", "앞으로는 원 단위로")):
             self.prompt(prompt, session)
