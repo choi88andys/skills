@@ -22,6 +22,7 @@ import history
 import metrics
 import notify
 import outbound
+import patterns
 import protection
 import provided
 import sheets
@@ -508,7 +509,7 @@ BASIC = tuple(Entry(key, "check", "basic rules", "computed", key,
               for key, instruction in basic_rules.RULES.items())
 ENTRIES = {entry.id: entry for entry in (*PIECES, *BASIC)}
 
-SCHEMA = workflows.SCHEMA + history.SCHEMA + """
+SCHEMA = workflows.SCHEMA + history.SCHEMA + patterns.SCHEMA + """
 CREATE TABLE IF NOT EXISTS catalog_checks (
     project TEXT, piece TEXT, baseline INTEGER, latest INTEGER, PRIMARY KEY(project,piece));
 CREATE TABLE IF NOT EXISTS catalog_signals(project TEXT, signal TEXT, PRIMARY KEY(project,signal));
@@ -1356,6 +1357,7 @@ def track_session(db, scope, sid, event):
         workflows.put(db, scope, sid, "habits", state)
         return None   # an answer to an offer is not part of the work
     stopped = state.pop("stopped", None)
+    quietly(patterns.observe, db, scope, sid, prompt, bool(stopped))
     if stopped and now - stopped > SLOW_REPLY:
         bump(db, scope, SLOW_REPLIES)
     state["prompts"] = state.get("prompts", 0) + 1
@@ -1735,6 +1737,8 @@ def dispatch(db, event, skip=(), agent="claude"):
         if quick:
             db.execute("PRAGMA busy_timeout = 10000")
     rule = quietly(remember_rule, db, scope, sid, event.get("prompt") or "") if name == "UserPromptSubmit" else None
+    if name == "PostToolUseFailure":
+        quietly(patterns.failed_tool, db, scope, sid)
     repeat = None
     if name == "PostToolUse" and tool in protection.SHELL_TOOLS:
         # Counted in every project, piece on or not: a registry busy with file-history's copy costs this
