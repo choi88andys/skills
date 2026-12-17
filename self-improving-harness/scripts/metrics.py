@@ -4,6 +4,8 @@ import re
 from collections import Counter
 from datetime import datetime
 
+import habits
+
 REEXPLAIN = re.compile(
     r"(핵심만|쉽게\s*설명|간단히\s*설명|간결(하게|히)|이해할\s*수\s*있게|이해하기\s*쉽게"
     r"|쉬운\s*말|풀어서\s*설명|다시\s*설명|무슨\s*말이(야|지|냐)|뭔\s*말이(야|지)"
@@ -26,6 +28,13 @@ IMPERATIVE = re.compile(
     r"[\s\w가-힣]{0,20}(해|해줘|해봐|하자|시켜|시켜줘|달아줘|다\s*해|까지\s*진행해?)?\W*$", re.IGNORECASE)
 LINE = re.compile(r"실행해 \(승인 ([0-9a-f]{8})\): ?([^\n`]*)")
 
+NEW_TOPIC = re.compile(r"(?:다음|새로운|다른)\s*주제|이해했(?:어|습니다|어요)|\b(?:new topic|next topic|got it)\b", re.I)
+CONSENT = re.compile(
+    r"(?:보내|보낼|발송|전송|공유|게시|초대|배포|삭제|결제|승인|권한|되돌릴 수 없|"
+    r"\b(?:send|publish|deploy|delete|charge|permission|approve|invite|share)\b)[^.!?\n？]{0,120}[?？]\s*$", re.I)
+RECURRENCE = re.compile(r"(?:여전히|아직|똑같이|계속|다시)\s*(?:같은\s*)?(?:안\s*돼|안\s*되|오류|에러|실패|깨져|터져)"
+                        r"|(?:같은|동일한)\s*(?:오류|증상|문제|에러)|\b(?:still (?:fails?|broken|crashes|doesn't work)"
+                        r"|same (?:bug|error|issue))\b", re.I)
 CLOCK = re.compile(r"^\s*(?:(?:/usr)?/bin/)?date(?:\s|$)")
 TAGS = re.compile(r"<[^>]+>.*?</[^>]+>", re.DOTALL)
 METRICS = {"reasks": "readable_replies", "handbacks": "answered_turns",
@@ -40,15 +49,26 @@ def instant(value):
 def is_reask(message):
     draft = WRITE_SPEC.search(message) or DRAFT_CTX.search(message)
     wants_explanation = EXPLAIN_ASK.search(message) or CONFUSION.search(message)
-    return bool(REEXPLAIN.search(message) and (not draft or wants_explanation))
+    return bool(REEXPLAIN.search(message) and (not draft or wants_explanation)
+                and (not NEW_TOPIC.search(message) or CONFUSION.search(message)))
 
 
 def is_handback(reply, previous):
     cleaned = TAGS.sub("", reply).strip()
+    if cleaned.endswith(("?", "？")) or CONSENT.search(previous):
+        return False
     if APPROVAL.match(cleaned[:80]) or (len(cleaned) < 45 and IMPERATIVE.match(cleaned)):
         return True
     compact = re.sub(r"\s+", "", reply)
     return any("승인" + token in compact for token, _ in LINE.findall(previous))
+
+
+def feedback(result, reply, previous):
+    """Count user feedback without treating approval of a consequential action as friction."""
+    result["answered_turns"] += 1
+    result["handbacks"] += int(is_handback(reply, previous))
+    result["corrections"] += int(habits.is_correction(reply))
+    result["recurrences"] += int(bool(RECURRENCE.search(reply)))
 
 
 def records(path):
@@ -94,8 +114,7 @@ def counts(path, start, end, exclusions=(), *, trial=False):
             result["assistant_turns"] += 1
             result["clock_reads"] += int(turn["clock"])
             if reply is not None:
-                result["answered_turns"] += 1
-                result["handbacks"] += int(is_handback(reply, turn["last"]))
+                feedback(result, reply, turn["last"])
 
     for row in records(path):
         if row.get("isSidechain"):
@@ -172,8 +191,7 @@ def codex_counts(path, start, end, exclusions=()):
             result["assistant_turns"] += 1
             result["clock_reads"] += int(turn["clock"])
             if reply is not None:
-                result["answered_turns"] += 1
-                result["handbacks"] += int(is_handback(reply, turn["last"]))
+                feedback(result, reply, turn["last"])
 
     for row in records(path):
         payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
@@ -214,7 +232,7 @@ def diagnose(projects, ledger, start, end, exclusions=(), *, recent_only=False, 
     machine does not use."""
     if not projects.is_dir() and not (codex_sessions and codex_sessions.is_dir()):
         raise ValueError("No Claude transcripts or Codex sessions are available")
-    keys = [key for pair in METRICS.items() for key in pair]
+    keys = [key for pair in METRICS.items() for key in pair] + ["corrections", "recurrences"]
     by_agent = {}
     if projects.is_dir():
         totals = Counter()
