@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add opt-in project diagnostics for repeated feedback, tool failures and format preferences in separate conversations.
+
 - Separate consent and topic changes from rework. Use corrections and recurring symptoms in new review and investigation trials. Count repeated preferences by value, excluding legacy hashes that lost those distinctions.
 
 ## 0.13.0 (2026-12-16)

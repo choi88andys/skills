@@ -92,6 +92,14 @@ The wrapper finds each machine's runner through `$HOME` and the data directory v
 
 Set `HARNESS_TRIALS_SHARED` to a folder the user already syncs between their own machines, such as a directory in their dotfiles repository. Each machine writes its arm counts there under its host name, with no command text, path or transcript, and every verdict pools the counts of all of them, which shortens a trial. Syncing the folder is the user's own job; the plugin never commits or uploads it. Without the variable each machine judges alone.
 
+## Personal Skill pilot
+
+Start in one project with `python3 -B scripts/app.py improve start --project DIR --consent`. Inspect with `improve inspect --project DIR`. Stop and clear the project's pilot observations with `improve stop --project DIR --consent`. These commands run from the plugin directory.
+
+The pilot groups evidence from separate sessions by project and task. A report distinguishes corrections, re-explanation requests, recurring symptoms and reported tool failures. An existing catalog entry is a possible remedy, subject to its normal eligibility and consent. A stated formatting preference alone does not establish failure. Recognized VAT, decimal and date choices are grouped by value and conflicts are flagged. See `scripts/patterns.py` for the supported tasks, review window and repetition threshold.
+
+The local registry keeps task labels, session IDs, timestamps, normalized choices and event types. The pilot never saves prompt text, command text or file contents. Old observations stop counting when the window ends and are pruned on the project's next work prompt. These records stay out of shared trial counts and the report card.
+
 ## Local interface
 
 Run from this plugin's directory:
