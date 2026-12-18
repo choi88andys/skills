@@ -164,6 +164,14 @@ The writer accepts untracked, user-owned, ordinary POSIX files in .claude/rules,
 
 The local model compares advice on independently referenced examples from separate sessions. Review the version, provenance, diff, misses and token delta. A token gain or a corrected example with all new outputs correct is required. Use `learn accept-change --version N --candidate TOKEN --consent` only after review. Use `learn changes` for history and `learn restore-change --version N --consent` for recovery. A later edit or ownership change blocks replacement. The local registry retains the original and applied content for recovery, including applied versions after learning stops. Restore before stopping to remove this history.
 
+## Weekly impact
+
+Run `learn weekly --project DIR` for a rolling seven-day report and the last automatically shown snapshot. The first eligible session start after seven days of full-task enrollment shows a local summary. Both clients share one delivery record per project on this computer. A quiet week needs no scheduled process. The next eligible session reports the latest seven days. Stopping task learning clears this report and its delivery record.
+
+Routines count distinct drafted task families. Proposals count eligible replay and advice comparisons. Applications include learned versions and accepted component changes. Merges and retirements can be subsets of those actions. The live sample counts a session per revision when its feedback window closes. The signal combines rework and tool errors. Compare the two denominators per revision before interpreting pooled rates. A worse live verdict uses the existing trial judge. An individual paired regression is a previously correct case that failed after a change.
+
+Model usage includes discovery, writing, repair and revision calls. Missing measurements are counted separately. Execution comparisons and fixture durations overlap model usage and should not be added to it. Direct native calls and time spent by the person are outside these estimates. No model call is needed for the report.
+
 ## Personal Skill pilot
 
 Start in one project with `python3 -B scripts/app.py improve start --project DIR --consent`. Inspect with `improve inspect --project DIR`. Stop and clear the project's pilot observations with `improve stop --project DIR --consent`. These commands run from the plugin directory.

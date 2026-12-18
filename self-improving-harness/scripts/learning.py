@@ -32,7 +32,7 @@ CREATE INDEX IF NOT EXISTS learning_latest ON learning_cases(project,sid,id);
 """
 # Only non-hidden, explicitly named regular files directly in the enrolled folder can be read.
 EXTENSIONS = {".txt", ".csv", ".tsv", ".json", ".md", ".py", ".js", ".ts", ".sql", ".yaml", ".yml", ".xml"}
-OPERATIONS = ["validate", "start", "stop", "inspect", "import", "reference", "scores", "design", "replay", "audit", "ablate"]
+OPERATIONS = ["weekly", "validate", "start", "stop", "inspect", "import", "reference", "scores", "design", "replay", "audit", "ablate"]
 
 
 def command(sub, operations, modes, tools, adapters):
