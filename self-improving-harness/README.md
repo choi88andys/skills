@@ -13,7 +13,7 @@ Open Claude Code in a project on macOS, Linux or Windows with Python 3.9 or late
 /plugin install self-improving-harness@skills
 ```
 
-Restart Claude Code, then enter `/self-improving-harness:review` and ask “Which pieces would help in this project?” You can inspect every entry and turn one on or off by name. Installation starts local measurement. Each catalog piece waits for your consent. Git, Bash and Perl are required for the repository and shell protections. To leave the pilot, restore any existing hooks you enrolled, then use `/plugin uninstall harness-trials@skills`.
+Restart Claude Code, then enter `/self-improving-harness:review` and ask “Which pieces would help in this project?” You can inspect every entry and turn one on or off by name. Installation starts local measurement. Each catalog piece waits for your consent. Git, Bash and Perl are required for the repository and shell protections. To leave the pilot, restore any existing hooks you enrolled, then use `/plugin uninstall self-improving-harness@skills`.
 
 ## What you can try
 
@@ -91,6 +91,12 @@ The wrapper finds each machine's runner through `$HOME` and the data directory v
 ## Several machines of one user
 
 Set `HARNESS_TRIALS_SHARED` to a folder the user already syncs between their own machines, such as a directory in their dotfiles repository. Each machine writes its arm counts there under its host name, with no command text, path or transcript, and every verdict pools the counts of all of them, which shortens a trial. Syncing the folder is the user's own job; the plugin never commits or uploads it. Without the variable each machine judges alone.
+
+## Review the existing harness
+
+Use `python3 -B scripts/app.py learn audit --project DIR` for a read-only inventory of instructions, rules, Skills and hook registrations. Add `--include-user` to include user-level files and installed plugin caches. A repeated registration can belong to a different agent or plugin version. Check scope before consolidating. Generated instructions stay separate from the source. The result includes locations, sizes, fingerprints and any scan limits reached. It omits hook commands and instruction text.
+
+After enrolling referenced examples, add `--measure` to compare the largest eligible units or use `learn ablate --item ID --project DIR` for a specific rule or Skill. Each comparison replays the tasks through a local model with and without that unit. A token gain with no missed reference earns a removal recommendation for human review. This estimate applies only to the sampled tasks and this local model. Hook commands are never run by the audit. Use the advisory hook trial for live evidence and the safety audit for protection mistakes.
 
 ## Local task history
 

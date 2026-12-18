@@ -70,6 +70,14 @@ Ask “Find recurring problems in this folder and suggest a personal Skill.” I
 
 The plugin skips the Skill in about one in five matching conversations to compare rework and tool failures. It turns the Skill off if results worsen or remain inconclusive after four weeks. Ask to keep a version, check for overlaps, restore an earlier version, or turn one Skill off. Stopping the pilot removes all personal Skills and their evidence in that project.
 
+## Learn from actual task examples
+
+Ask to analyze repeated problems using selected examples. This needs separate consent. Choose between importing approved examples and recording future project requests, replies, feedback and tool names. Include only named text files and avoid sensitive data. Background discovery and replay are optional. The worker needs a local model and runtime. Executable tasks also need Docker and a preinstalled Python image.
+
+Reply with “Expected output: ...” to provide a reference. Otherwise the model compares the answers twice with their order reversed. Ask to review the new Skill, its code and its comparisons before accepting. For future recording, matching approved results return to the active agent's conversation. Ask to stop full task learning to clear the examples, generated versions and replay evidence.
+
+Ask to audit the existing harness for overlaps or to measure what happens without a rule. The audit leaves the files in place. Include user settings only if you want them checked too.
+
 ## Pieces that help without code
 
 - **about-me**: asked once for the computer, not per folder. Claude asks a few short questions about your work (your role, whether you write code, the programs and units you use, what you can check yourself) and saves the answers in the instruction file every conversation reads. Change them any time by asking.

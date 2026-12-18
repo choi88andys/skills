@@ -8,9 +8,7 @@ Measure silently each active day. Decide as soon as the evidence supports a diff
 
 ## Generate new pieces
 
-The opt-in personal Skill pilot in [README.md](README.md#personal-skill-pilot) covers locally composed advice. Its replay measures agreement with normalized historical choices. The separate pilot below would generate executable pieces and replay whole tasks.
-
-The executable pilot begins with the maintainer's environment. Discover a recurring pain in the background and accept candidates with a mechanical judge. Freeze the judge and safety pieces before dispatch. Cap spend per week and run the worker in an isolated copy. Preserve partial work on timeout and include it in the next attempt's brief. Replay the result on local historical conversations. A successful replay earns a one-line yes/no proposal in chat. Consent enables the trial. Live sessions decide whether to retain the piece. The user enters no build command and supplies no confidence score. Keep scoring, transcripts and replay inputs local. Exclude output rewriting or translation stages.
+The opt-in personal Skill pilot in [README.md](README.md#personal-skill-pilot) covers locally composed advice. Its replay measures agreement with normalized historical choices. The [full task pilot](README.md#local-task-history) has its own consent. It supports local model analysis, isolated Python transformations, paired task replay, review and reversible trials. A comparison covers the supplied text artifact and reference, with model judgments labeled separately. Broader interactive tasks that need remote services or device state remain outside this offline worker.
 
 ## Catalog and later candidates
 

@@ -3,6 +3,7 @@ import json
 import time
 
 import author
+import harness_audit
 import learning
 import local_model
 import locks
@@ -169,6 +170,10 @@ def clear(db, scope):
 def execute(db, scope, args, entries):
     """Route all full-text operations separately from the older label-only pilot."""
     op = args.operation
+    if op == "audit":
+        return harness_audit.inventory(db, scope, entries, args.include_user, getattr(args, "measure", False))
+    if op == "ablate":
+        return harness_audit.ablate(db, scope, args.item, args.include_user)
     if op == "scores":
         return learning.scores(db, scope, entries)
     if op == "design":
