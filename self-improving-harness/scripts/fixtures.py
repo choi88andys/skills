@@ -1,6 +1,8 @@
 """Opt-in checks of a learned artifact against an independent reference. No live targets."""
 import hashlib
 import html
+import http.client
+import io
 import json
 import os
 from pathlib import Path
@@ -92,14 +94,54 @@ def browser(root, original, value, expected, device):
     return len(matches) == 1 and html.unescape(matches[0]).encode() == expected
 
 
+def unique(pairs):
+    """Ambiguous wire data must fail even when the last value matches the reference."""
+    mapping = dict(pairs)
+    if len(mapping) != len(pairs):
+        raise ValueError("Duplicate JSON key")
+    return mapping
+
+
+class MockConnection(http.client.HTTPConnection):
+    """Use the standard request encoder with an in-memory destination and no socket."""
+
+    def __init__(self):
+        super().__init__("fixture.invalid")
+        self.wire = io.BytesIO()
+
+    def connect(self):
+        raise ValueError("Fixture connections are offline")
+
+    def send(self, data):
+        self.wire.write(data)
+
+    def receive(self):
+        self.wire.seek(0)
+        method, path, _ = self.wire.readline().decode("ascii").split()
+        headers = http.client.parse_headers(self.wire)
+        body = self.wire.read()
+        if len(body) != int(headers["Content-Length"]) or headers["Content-Type"] != "application/json":
+            raise ValueError("Invalid fixture framing")
+        return dict(method=method, path=path, body=json.loads(body, object_pairs_hook=unique))
+
+
 def api(root, original, value, expected, device):
-    """Replay a synthetic JSON response against a reference. No URL, transport or auth."""
-    response, reference = json.loads(value), json.loads(expected)
-    if not isinstance(response, dict) or set(response) != {"status", "body"}:
+    """Compare a mock response or the request received by an in-memory HTTP endpoint."""
+    actual = json.loads(value, object_pairs_hook=unique)
+    reference = json.loads(expected, object_pairs_hook=unique)
+    if not isinstance(actual, dict):
         return False
-    if type(response["status"]) is not int or not 100 <= response["status"] <= 599:
+    if set(actual) == {"method", "path", "body"}:
+        if (actual["method"] not in ("POST", "PUT", "PATCH") or not isinstance(actual["path"], str)
+                or not re.fullmatch(r"/[a-zA-Z0-9_/-]+", actual["path"]) or "//" in actual["path"]):
+            return False
+        receiver = MockConnection()
+        receiver.request(actual["method"], actual["path"], body=json.dumps(actual["body"], allow_nan=False).encode(),
+                         headers={"Content-Type": "application/json"})
+        actual = receiver.receive()
+    elif set(actual) != {"status", "body"} or type(actual["status"]) is not int or not 100 <= actual["status"] <= 599:
         return False
-    return json.dumps(response, sort_keys=True, allow_nan=False) == json.dumps(reference, sort_keys=True, allow_nan=False)
+    return json.dumps(actual, sort_keys=True, allow_nan=False) == json.dumps(reference, sort_keys=True, allow_nan=False)
 
 
 def ios(root, original, value, expected, device):

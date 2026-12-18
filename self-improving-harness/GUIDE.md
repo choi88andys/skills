@@ -82,7 +82,7 @@ Ask which tools are visible in this project. Start with isolated results, ask fo
 
 For CSV cleanup, ask to try the approved deduplication Skill on a copy. Choose a source and a new result file. Confirm the two project Skill files, restart both clients and review the first result before saving. Automatic mode lets later requests create the same named output when absent, even if the input changed. The header, order and leading zeros are preserved in the file. Ask to revoke access, undo the last unchanged output, then remove the Skill. An edited file stays in place. This requires a POSIX host and local Docker.
 
-Ask to test a learned version on one example with a known answer. Choose the environment before the run. A simulated response or a device data check cannot establish that a live service or app works.
+Ask to test a learned version on one example with a known answer. Choose the environment before the run. A simulated request, response or a device data check cannot establish that a live service or app works.
 
 Ask to shorten a personal reminder, consolidate repeated advice or retire a local Skill. Confirm that you own it and review the exact change and test results. You can restore the original unless the file has since changed.
 

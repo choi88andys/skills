@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.1 (2026-12-18)
+
+- Encode and inspect mock API requests offline. Reject duplicate JSON keys and unsupported destinations.
+
 ## 0.20.0 (2026-12-18)
 
 - Show one local weekly impact summary per enrolled project across both clients. Include trial group sizes, observed regressions, comparison costs and missing evidence.

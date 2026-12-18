@@ -76,7 +76,7 @@ Use the installed plugin's trusted script for each command and add `--project DI
 
 ## Task validation
 
-Use `learn inspect` to select a matching referenced case. Explain what is tested and get consent before `learn validate --project DIR --revision N --case ID --adapter KIND --consent`. Use document, code, browser, api, ios or android as described in README.md. For a virtual device require its explicit --device identifier. Report unsupported tools, mock responses, compilation and device data checks by their actual scope. Never substitute production credentials or live targets.
+Use `learn inspect` to select a matching referenced case. Explain what is tested and get consent before `learn validate --project DIR --revision N --case ID --adapter KIND --consent`. Use document, code, browser, api, ios or android as described in README.md. For a virtual device require its explicit --device identifier. Report unsupported tools, mock requests and responses, compilation and device data checks by their actual scope. Never substitute production credentials or live targets.
 
 ## Change advisory components
 

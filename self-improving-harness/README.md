@@ -151,7 +151,7 @@ Run `learn validate --project DIR --revision N --case ID --adapter KIND --consen
 - `document` checks an exact UTF-8 result on a temporary copy and verifies the original.
 - `code` stages the original in a temporary Git orphan worktree and checks the changed Python file with Git and Docker compilation. It never runs the candidate or the repository build.
 - `browser` renders escaped text into a fixed offline page in a fresh headless Chrome profile with a mock keychain and checks its DOM.
-- `api` compares a mock JSON response with status and body. No service is contacted.
+- `api` compares a mock JSON response with status and body, or reads back an in-memory request with method (POST, PUT or PATCH), relative path and JSON body. URLs, credentials and extra headers are outside the request format. No service is contacted.
 - `ios` checks an escaped XML round trip on a booted simulator with `--device UUID`. `android` checks the payload digest on a running local emulator with `--device emulator-PORT`. Neither touches an app screen. These checks do not establish real device or production behavior.
 
 For the integration tests set HARNESS_BROWSER_TEST and HARNESS_DOCKER_TEST to 1. HARNESS_SIM_TEST and HARNESS_EMU_TEST select already running virtual devices by ID.
