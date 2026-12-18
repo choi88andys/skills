@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Discover recurring causes with an offline model and draft original instructions and Python transformations. Keep a session holdout and checkpoint discovery separately from generation.
+
 - Add per-piece outcome reports and separate opt-in storage of bounded local task examples with immutable references.
 
 ## 0.14.0 (2026-12-18)
