@@ -48,7 +48,7 @@
     },
     {
       "name": "self-improving-harness",
-      "description": "Choose project protections and workflow rules for Claude Code and Codex, and measure optional Claude Code hooks with local trials. Review results in either agent.",
+      "description": "Protect project work, measure agent feedback, audit existing harnesses and learn reusable Skills from approved local examples in Claude Code and Codex.",
       "keywords": [
         "hooks",
         "experiments",

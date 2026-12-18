@@ -32,13 +32,16 @@ CREATE INDEX IF NOT EXISTS learning_latest ON learning_cases(project,sid,id);
 """
 # Only non-hidden, explicitly named regular files directly in the enrolled folder can be read.
 EXTENSIONS = {".txt", ".csv", ".tsv", ".json", ".md", ".py", ".js", ".ts", ".sql", ".yaml", ".yml", ".xml"}
-OPERATIONS = ["start", "stop", "inspect", "import", "reference", "scores", "design", "replay"]
+OPERATIONS = ["start", "stop", "inspect", "import", "reference", "scores", "design", "replay", "audit", "ablate"]
 
 
 def command(sub, operations):
     p = sub.add_parser("learn", help="Opt in to local analysis of task examples")
     p.add_argument("operation", choices=[*OPERATIONS, *operations])
     p.add_argument("--auto", action="store_true")
+    p.add_argument("--include-user", action="store_true")
+    p.add_argument("--measure", action="store_true")
+    p.add_argument("--item")
     p.add_argument("--candidate")
     p.add_argument("--revision", type=int)
     p.add_argument("--project", required=True)
