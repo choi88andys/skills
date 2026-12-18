@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Replay whole tasks in isolated workers, repair on training examples and compare held-out results with frozen references or order-reversed judgment.
+
 - Discover recurring causes with an offline model and draft original instructions and Python transformations. Keep a session holdout and checkpoint discovery separately from generation.
 
 - Add per-piece outcome reports and separate opt-in storage of bounded local task examples with immutable references.

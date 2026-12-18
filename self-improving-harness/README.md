@@ -104,6 +104,14 @@ Use `learn design --project DIR` to analyze enrolled work with a local model. On
 
 The default backend uses Swift and Apple Foundation Models when available. For an offline alternative set `HARNESS_LOCAL_GGUF` to an absolute path to a trusted local GGUF file and install `llama-cpp-python` in the selected interpreter. No remote fallback is configured. See `scripts/local_model.py` for per-run and rolling project limits. A failed model call consumes its reservation. A completed diagnosis survives author timeouts.
 
+## Replay real tasks
+
+Run `learn replay --project DIR` after enrolling local examples. A fresh local inference session answers each selected request with its original file inputs. The comparison arm gets the proposed instructions or executes the generated transformation. Timings include worker startup. The scorecard measures task execution, including inference tokens and local API charges. Authoring, training repairs and evaluation are separate work. This compares local backends, without reenacting network activity, production changes or the original agent's tool calls.
+
+Python transformations require Docker and a trusted, already installed `python:3.12-slim` image. Each run uses the pinned image ID and a fresh unprivileged container, with no project mounts or external network, a read-only root and resource limits. Inputs arrive via stdin. The host retains the reference and only accepts a bounded text result. A missing runtime stops execution. An instruction-only Skill needs no Docker.
+
+An independent reference takes priority. Otherwise the judge gets both artifacts in two orders in separate local sessions and must agree. This second method is a model estimate. The training partition alone can supply repair feedback. A held-out task, successful candidate results and a correctness or token gain are required. See `scripts/replay.py` for the selection and promotion tests. Completed comparisons are cached for retries on identical evidence.
+
 ## Personal Skill pilot
 
 Start in one project with `python3 -B scripts/app.py improve start --project DIR --consent`. Inspect with `improve inspect --project DIR`. Stop and clear the project's pilot observations with `improve stop --project DIR --consent`. These commands run from the plugin directory.
