@@ -100,6 +100,10 @@ The personal Skill pilot below collects labels. A separate `learn start --projec
 
 Use `learn import --file FILE --project DIR --consent` with a JSON array of examples. Each contains a session label in `session`, a `request` and the actual `result`, with optional `inputs` (filename to text), `feedback` and `expected` text. A user can supply a missing independent reference once via `learn reference --case ID --file FILE --project DIR --consent` or by replying `Expected output: ...` or `정답: ...`. The retention and size limits live in `scripts/learning.py`.
 
+Use `learn design --project DIR` to analyze enrolled work with a local model. One task family is proposed per run. The author sees excerpts from earlier sessions, including feedback outside the catalog vocabulary. It must cite multiple observed cases and supply literal triggers from their requests. Other sessions remain sealed for replay. The draft can contain original instructions and a Python function. Design alone never runs or installs the function.
+
+The default backend uses Swift and Apple Foundation Models when available. For an offline alternative set `HARNESS_LOCAL_GGUF` to an absolute path to a trusted local GGUF file and install `llama-cpp-python` in the selected interpreter. No remote fallback is configured. See `scripts/local_model.py` for per-run and rolling project limits. A failed model call consumes its reservation. A completed diagnosis survives author timeouts.
+
 ## Personal Skill pilot
 
 Start in one project with `python3 -B scripts/app.py improve start --project DIR --consent`. Inspect with `improve inspect --project DIR`. Stop and clear the project's pilot observations with `improve stop --project DIR --consent`. These commands run from the plugin directory.

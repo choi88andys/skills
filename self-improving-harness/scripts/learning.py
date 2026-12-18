@@ -31,7 +31,7 @@ CREATE INDEX IF NOT EXISTS learning_latest ON learning_cases(project,sid,id);
 """
 # Only non-hidden, explicitly named regular files directly in the enrolled folder can be read.
 EXTENSIONS = {".txt", ".csv", ".tsv", ".json", ".md", ".py", ".js", ".ts", ".sql", ".yaml", ".yml", ".xml"}
-OPERATIONS = ["start", "stop", "inspect", "import", "reference", "scores"]
+OPERATIONS = ["start", "stop", "inspect", "import", "reference", "scores", "design"]
 
 
 def command(sub):
@@ -81,6 +81,7 @@ def read_text(file, limit):
 
 
 def prune(db, scope):
+    db.execute("DELETE FROM learning_drafts WHERE project=? AND created<?", (scope, time.time() - WINDOW))
     db.execute("""DELETE FROM learning_cases WHERE project=? AND (created<? OR id NOT IN
         (SELECT id FROM learning_cases WHERE project=? ORDER BY id DESC LIMIT ?))""",
                (scope, time.time() - WINDOW, scope, MAX_CASES))
@@ -210,6 +211,8 @@ def execute(db, scope, args):
     if not db.in_transaction:
         db.execute("BEGIN IMMEDIATE")
     if args.operation == "stop":
+        db.execute("DELETE FROM learning_drafts WHERE project=?", (scope,))
+        db.execute("DELETE FROM learning_usage WHERE project=?", (scope,))
         db.execute("DELETE FROM learning_cases WHERE project=?", (scope,))
         db.execute("DELETE FROM learning_projects WHERE project=?", (scope,))
         return {"enabled": False}

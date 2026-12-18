@@ -12,6 +12,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import catalog
+import author
 import environment
 import history
 import learning
@@ -407,6 +408,8 @@ def execute(args, db):
     elif args.action == "improve":
         return personal.execute(db, catalog.scope_for(db, args.project), args)
     elif args.action == "learn":
+        if args.operation == "design":
+            return author.design(db, catalog.project(args.project))
         if args.operation == "scores":
             return learning.scores(db, catalog.project(args.project), catalog.ENTRIES)
         return learning.execute(db, catalog.project(args.project), args)
