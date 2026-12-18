@@ -112,6 +112,12 @@ Python transformations require Docker and a trusted, already installed `python:3
 
 An independent reference takes priority. Otherwise the judge gets both artifacts in two orders in separate local sessions and must agree. This second method is a model estimate. The training partition alone can supply repair feedback. A held-out task, successful candidate results and a correctness or token gain are required. See `scripts/replay.py` for the selection and promotion tests. Completed comparisons are cached for retries on identical evidence.
 
+## Use a learned Skill
+
+Add `--auto` to the agreed `learn start` command for background discovery and replay at an active session start. The daily attempt is independent of the label pilot. Check `learn inspect --project DIR` for its last status. The next session can invite review of a successful comparison. Approval always names the exact candidate. Use `learn preview --project DIR` to see the code and report, then `learn approve --candidate TOKEN --project DIR --consent` only after review. A changed reference or a newer matching task invalidates the proposal. A replacement compares against the currently approved implementation with the same triggers.
+
+With capture enabled, matching requests trigger the approved version on the agreed inputs. Only a bounded output reaches the agent, as untrusted data. Without capture, invoke it on demand with `learn apply --file FILE --project DIR` and a JSON object containing `request` and optional `inputs`. Direct runs do not enroll a session. Matching live sessions follow the same holdout and retirement rules as the personal pilot. Use `learn keep`, `learn remove` or `learn rollback` with `--project DIR --revision NUMBER --consent`. Stopping full-task learning also clears these versions, their reports, drafts and stored examples. The two opt-ins and their histories are separate.
+
 ## Personal Skill pilot
 
 Start in one project with `python3 -B scripts/app.py improve start --project DIR --consent`. Inspect with `improve inspect --project DIR`. Stop and clear the project's pilot observations with `improve stop --project DIR --consent`. These commands run from the plugin directory.

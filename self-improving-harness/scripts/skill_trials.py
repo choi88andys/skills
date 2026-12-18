@@ -50,7 +50,8 @@ def event(db, scope, sid, name, prompt):
                 # An interrupted turn must never borrow the result of a later prompt.
                 db.execute("UPDATE pilot_samples SET closed=1 WHERE revision=? AND session=?", key)
         elif name == "UserPromptSubmit":
-            related = patterns.task_for(prompt) in (None, row["task"]) and not metrics.NEW_TOPIC.search(prompt)
+            related = (row["task"].startswith("learned-") or patterns.task_for(prompt) in (None, row["task"]))
+            related = related and not metrics.NEW_TOPIC.search(prompt)
             rework = (habits.is_correction(prompt) or metrics.is_reask(prompt) or metrics.RECURRENCE.search(prompt)
                       or any(k in json.loads(row["plan"]) for k in habits.preferences(prompt)))
             failed = int(bool(related and rework and now < row["completed"] + FEEDBACK_WINDOW))
@@ -80,11 +81,13 @@ def daily(db, now, judge):
             db.execute("UPDATE pilot_versions SET state='retired' WHERE id=?", (version,))
 
 
-def report(db, scope):
+def report(db, scope, learned=False):
     """Return local comparison counts. A missing cohort has no evidence."""
     results = []
     for version in db.execute("""SELECT v.*,t.verdict,t.last_day,t.judged_at FROM pilot_versions v
             LEFT JOIN pilot_trials t ON t.revision=v.id WHERE v.project=? ORDER BY v.id DESC""", (scope,)):
+        if version["task"].startswith("learned-") != learned:
+            continue
         item = dict(version)
         if item["state"] != "active" and item["verdict"] == "running":
             item["verdict"] = "stopped"
@@ -101,4 +104,4 @@ def report(db, scope):
 def clear(db, scope):
     """Remove only this project's personal experiments along with the project opt-out."""
     for table in ("pilot_samples", "pilot_trials"):
-        db.execute(f"DELETE FROM {table} WHERE revision IN (SELECT id FROM pilot_versions WHERE project=?)", (scope,))
+        db.execute(f"DELETE FROM {table} WHERE revision IN (SELECT id FROM pilot_versions WHERE project=? AND task NOT GLOB 'learned-*')", (scope,))
