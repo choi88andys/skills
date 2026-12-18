@@ -100,6 +100,10 @@ The pilot groups evidence from separate sessions by project and task. A report d
 
 The local registry keeps task labels, session IDs, timestamps, normalized choices and event types. The pilot never saves prompt text, command text or file contents. Old observations stop counting when the window ends and are pruned on the project's next work prompt. These records stay out of shared trial counts and the report card.
 
+Use `improve preview --project DIR` to inspect a proposed Skill. The generator composes task-specific Markdown from a closed vocabulary of instructional steps and display preferences. It holds back the latest conversation per signal, then checks the existing and proposed defaults against those masked task labels. It also checks that unrelated requests and explicit overrides receive no instruction. Conflicting or stale candidates cannot be activated. The evidence reports matching labels, conflicts, unexpected deliveries, instruction length and local replay time. It measures coverage only. No model call or past command runs, so output quality, billed tokens and end-to-end speed remain unknown.
+
+After reviewing the exact text, use `improve activate --candidate ID --project DIR --consent`. Each revision lives in the private SQLite registry. The plugin supplies the reviewed Markdown to Claude Code and Codex on matching prompts. It cannot install executable hooks, modify the evaluator or change project files. An explicit override in a request suppresses the Skill. Use `improve inspect --project DIR` to see revision IDs and `improve remove --revision NUMBER --project DIR --consent` to turn one off. Stopping observation clears the project's personal Skills too.
+
 ## Local interface
 
 Run from this plugin's directory:

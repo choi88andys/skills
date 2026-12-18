@@ -15,7 +15,7 @@ import catalog
 import environment
 import history
 import locks
-import patterns
+import personal
 import texts
 from metrics import METRICS, diagnose, instant
 from trials import (
@@ -324,7 +324,9 @@ def cli():
     sub.add_parser("restore").add_argument("piece", type=piece_id)
     sub.add_parser("card")
     pilot = sub.add_parser("improve", help="Inspect or opt into local project feedback analysis")
-    pilot.add_argument("operation", choices=("inspect", "start", "stop"))
+    pilot.add_argument("operation", choices=("inspect", "start", "stop", "preview", "activate", "remove"))
+    pilot.add_argument("--candidate")
+    pilot.add_argument("--revision", type=int)
     pilot.add_argument("--project", default=".")
     pilot.add_argument("--consent", action="store_true")
     inv = sub.add_parser("inventory")
@@ -400,7 +402,7 @@ def execute(args, db):
     elif args.action == "catalog":
         return catalog.execute(db, args)
     elif args.action == "improve":
-        return patterns.execute(db, catalog.scope_for(db, args.project), args)
+        return personal.execute(db, catalog.scope_for(db, args.project), args)
     elif args.action == "history":
         return history_command(db, args)
     elif args.action == "environment":

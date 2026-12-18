@@ -23,6 +23,7 @@ import metrics
 import notify
 import outbound
 import patterns
+import personal
 import protection
 import provided
 import sheets
@@ -509,7 +510,7 @@ BASIC = tuple(Entry(key, "check", "basic rules", "computed", key,
               for key, instruction in basic_rules.RULES.items())
 ENTRIES = {entry.id: entry for entry in (*PIECES, *BASIC)}
 
-SCHEMA = workflows.SCHEMA + history.SCHEMA + patterns.SCHEMA + """
+SCHEMA = workflows.SCHEMA + history.SCHEMA + patterns.SCHEMA + personal.SCHEMA + """
 CREATE TABLE IF NOT EXISTS catalog_checks (
     project TEXT, piece TEXT, baseline INTEGER, latest INTEGER, PRIMARY KEY(project,piece));
 CREATE TABLE IF NOT EXISTS catalog_signals(project TEXT, signal TEXT, PRIMARY KEY(project,signal));
@@ -1773,6 +1774,10 @@ def dispatch(db, event, skip=(), agent="claude"):
         db.commit()
         outbound.remember(db, scope, sid, event)
         db.commit()
+    if name == "UserPromptSubmit":
+        advice = quietly(personal.hint, db, scope, event.get("prompt") or "")
+        if advice:
+            hints.append(advice)
     for piece in active:
         entry = ENTRIES[piece]
         if piece == "test-outcomes":
