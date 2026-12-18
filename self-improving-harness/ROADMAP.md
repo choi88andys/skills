@@ -10,6 +10,8 @@ Measure silently each active day. Decide as soon as the evidence supports a diff
 
 The opt-in personal Skill pilot in [README.md](README.md#personal-skill-pilot) covers locally composed advice. Its replay measures agreement with normalized historical choices. The [full task pilot](README.md#local-task-history) has its own consent. It supports local model analysis, isolated Python transformations, paired task replay, review and reversible trials. A comparison covers the supplied text artifact and reference, with model judgments labeled separately. Broader interactive tasks that need remote services or device state remain outside this offline worker.
 
+The [native CSV Skill](README.md#native-csv-skill) is a project-specific adapter outside the shared catalog. Keep generated programs in the isolated worker. Extend validation with task-specific fixtures, compare reversible edits to existing advisory components, and report weekly impact with uncertainty and both sample sizes. Treat simulated and live results separately.
+
 ## Catalog and later candidates
 
 The catalog provides starting choices. Port candidates independently after checking for personal paths, private infrastructure and organization-specific assumptions.

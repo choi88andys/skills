@@ -80,6 +80,8 @@ Ask to audit the existing harness for overlaps or to measure what happens withou
 
 Ask which tools are visible in this project. Start with isolated results, ask for approval on every use or choose automatic use within a separately approved scope. You can choose a different mode for one version or revoke access. Background analysis cannot grant write access.
 
+For CSV cleanup, ask to try the approved deduplication Skill on a copy. Choose a source and a new result file. Confirm the two project Skill files, restart both clients and review the first result before saving. Automatic mode lets later requests create the same named output when absent, even if the input changed. The header, order and leading zeros are preserved in the file. Ask to revoke access, undo the last unchanged output, then remove the Skill. An edited file stays in place. This requires a POSIX host and local Docker.
+
 ## Pieces that help without code
 
 - **about-me**: asked once for the computer, not per folder. Claude asks a few short questions about your work (your role, whether you write code, the programs and units you use, what you can check yourself) and saves the answers in the instruction file every conversation reads. Change them any time by asking.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.0 (2026-12-18)
+
+- Install a reviewed project Skill for Claude Code and Codex. Deduplicate CSV records through a local, isolated Python worker and a separate, create-only file adapter. Require an exact grant, check the result independently and preserve later edits during recovery.
+
 ## 0.16.0 (2026-12-18)
 
 - Report project capabilities separately from access. Save revocable project and revision preferences. Existing approvals stay sandboxed.
