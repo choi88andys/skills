@@ -78,6 +78,8 @@ Reply with “Expected output: ...” to provide a reference. Otherwise the mode
 
 Ask to audit the existing harness for overlaps or to measure what happens without a rule. The audit leaves the files in place. Include user settings only if you want them checked too.
 
+Ask which tools are visible in this project. Start with isolated results, ask for approval on every use or choose automatic use within a separately approved scope. You can choose a different mode for one version or revoke access. Background analysis cannot grant write access.
+
 ## Pieces that help without code
 
 - **about-me**: asked once for the computer, not per folder. Claude asks a few short questions about your work (your role, whether you write code, the programs and units you use, what you can check yourself) and saves the answers in the instruction file every conversation reads. Change them any time by asking.

@@ -61,3 +61,7 @@ Use the plugin's local `learn` commands for novel failures, generated procedures
 ## Existing harness review
 
 Use `learn audit --project DIR` for duplicates, excess context, reviewed false blocks and overlap between active Skills. Include `--include-user` only when user-level settings are in scope. A repeated registration in separate agents or cache versions may be intentional. Report skipped or truncated coverage. Use `--measure` for paired tests on the largest eligible units, or `learn ablate --item ID --project DIR` on a chosen rule. Use the same scope for both. Describe the reference matches and token change. Never call a protection unnecessary from a low event count. Keep original files intact during review.
+
+## Execution preferences
+
+Use `learn capabilities --project DIR` and pass one `--exposed` per category actually present in the current tool list (agent_shell, agent_edit, browser, connector). Report unknown access honestly. Use `learn policy --project DIR` to inspect the project default and add `--revision NUMBER` for a specific learned version. Only on a stated choice add `--mode sandbox|manual|automatic --consent` or inherit for a revision. Recommend manual for a first operation. No preference, replay, background setting or trial grants file access. On revocation use `learn revoke --project DIR --consent`, adding a revision only to limit the reset to it.

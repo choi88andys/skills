@@ -3,6 +3,7 @@ import json
 import time
 
 import author
+import execution
 import harness_audit
 import learning
 import local_model
@@ -12,7 +13,7 @@ import skill_trials
 from environment import data_dir
 from runner import DAY
 
-SCHEMA = """
+SCHEMA = execution.SCHEMA + """
 CREATE TABLE IF NOT EXISTS learning_jobs (
  project TEXT PRIMARY KEY, last_try REAL, last_status TEXT, notified TEXT);
 """
@@ -164,12 +165,15 @@ def clear(db, scope):
         db.execute(f"""DELETE FROM {table} WHERE revision IN
                       (SELECT id FROM pilot_versions WHERE project=? AND task GLOB 'learned-*')""", (scope,))
     db.execute("DELETE FROM pilot_versions WHERE project=? AND task GLOB 'learned-*'", (scope,))
+    db.execute("DELETE FROM execution_policy WHERE project=?", (scope,))
     db.execute("DELETE FROM learning_jobs WHERE project=?", (scope,))
 
 
 def execute(db, scope, args, entries):
     """Route all full-text operations separately from the older label-only pilot."""
     op = args.operation
+    if op in execution.OPERATIONS:
+        return execution.execute(db, scope, args)
     if op == "audit":
         return harness_audit.inventory(db, scope, entries, args.include_user, getattr(args, "measure", False))
     if op == "ablate":
