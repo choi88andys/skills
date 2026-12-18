@@ -27,8 +27,14 @@ RUN_ROUTINE = re.compile(r"\S+\s*루틴\s*(?:을|를)?\s*(?:해|돌려|실행|�
 # standing-rules: what one says again and again when a rule is missing. Named rules count whatever the
 # wording ("원 단위로", "금액은 원 단위"); another sentence counts when it says it holds from now on.
 RULES = {"won": r"원\s*단위", "thousand-won": r"천\s*원\s*단위", "round": r"반올림", "truncate": r"절사|버림",
-         "decimals": r"소수\s*점", "separators": r"천\s*단위\s*(?:쉼표|콤마)|(?:쉼표|콤마)\s*(?:찍|넣)",
-         "date-format": r"날짜\s*(?:형식|포맷)|YYYY|yyyy", "vat": r"부가세\s*(?:포함|별도|제외)"}
+         "separators": r"천\s*단위\s*(?:쉼표|콤마)|(?:쉼표|콤마)\s*(?:찍|넣)"}
+VAT = re.compile(r"부가세\s*(포함|별도|제외)")
+PRECISION = re.compile(r"소수\s*점\s*(?:이하\s*)?(\d+|첫|두|둘|세|셋|네|넷|다섯|여섯)\s*(?:번\s*째|째|자리)")
+ORDINALS = {"첫": "1", "두": "2", "둘": "2", "세": "3", "셋": "3", "네": "4", "넷": "4",
+            "다섯": "5", "여섯": "6"}
+DATE_FORMAT = re.compile(r"yyyy(?:[-/.]?mm[-/.]?dd)\b", re.I | re.ASCII)
+UNSAFE_TO_GROUP = re.compile(r"말고|하지\s*마|않|아니[라면]|금지|없이|\b(?:never|not|don't)\b", re.I)
+RULE_VERSION = "v2:"
 STANDING = re.compile(r"항상|앞으로는|매번|언제나|\b(?:always|from now on|every time)\b", re.IGNORECASE)
 
 
@@ -47,17 +53,38 @@ def period_steps(prompt):
     return bool(PERIOD.search(prompt)) and len(STEPS.findall(prompt)) >= 1 and len(prompt.strip()) >= 20
 
 
+def preferences(prompt):
+    """Return explicit choices, with no prose. Ambiguous values cannot train a default."""
+    values = {}
+    if UNSAFE_TO_GROUP.search(prompt) or prompt.rstrip().endswith(("?", "？")):
+        return values
+    for key, pattern in (("vat", VAT), ("digits", PRECISION), ("date", DATE_FORMAT)):
+        matches = {ORDINALS.get(v, v).lower() for v in pattern.findall(prompt)}
+        if len(matches) > 1:
+            return {}
+        if matches:
+            values[key] = matches.pop()
+    return values
+
+
 def rule_shape(prompt):
     """A hash of the standing instruction in a prompt, the same for two wordings of one rule, or None.
     Only the hash is kept."""
     named = sorted(key for key, pattern in RULES.items() if re.search(pattern, prompt, re.IGNORECASE))
+    values = preferences(prompt)
+    named.extend(f"{key}={value}" for key, value in values.items())
+    if (UNSAFE_TO_GROUP.search(prompt) or prompt.rstrip().endswith(("?", "？"))
+            or ("부가세" in prompt and "vat" not in values)
+            or (re.search(r"소수\s*점", prompt) and "digits" not in values)
+            or (re.search(r"날짜\s*(형식|포맷)|yyyy", prompt, re.I) and "date" not in values)):
+        return None
     if named:
         shape = "rule:" + ",".join(named)
     elif STANDING.search(prompt):
-        shape = "say:" + " ".join(re.sub(r"\d+", "N", prompt.lower()).split())[:120]
+        shape = "say:" + " ".join(prompt.lower().split())
     else:
         return None
-    return hashlib.sha256(shape.encode()).hexdigest()[:16]
+    return RULE_VERSION + hashlib.sha256(shape.encode()).hexdigest()[:16]
 
 
 def routine_names(scope):

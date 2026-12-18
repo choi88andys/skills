@@ -12,9 +12,16 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import catalog
+import adoption
+import execution
+import fixtures
+import revisions
+import native
 import environment
 import history
+import learning
 import locks
+import personal
 import texts
 from metrics import METRICS, diagnose, instant
 from trials import (
@@ -322,6 +329,13 @@ def cli():
     sub.add_parser("decline").add_argument("piece", type=piece_id)
     sub.add_parser("restore").add_argument("piece", type=piece_id)
     sub.add_parser("card")
+    pilot = sub.add_parser("improve", help="Inspect or opt into local project feedback analysis")
+    pilot.add_argument("operation", choices=("inspect", "start", "stop", "preview", "activate", "remove",
+                                             "keep", "rollback"))
+    pilot.add_argument("--candidate")
+    pilot.add_argument("--revision", type=int)
+    pilot.add_argument("--project", default=".")
+    pilot.add_argument("--consent", action="store_true")
     inv = sub.add_parser("inventory")
     inv.add_argument("--settings", type=Path, default=CLAUDE / "settings.json")
     diag = sub.add_parser("diagnose")
@@ -347,6 +361,9 @@ def cli():
     choice.add_argument("piece", type=piece_id)
     choice.add_argument("decision", choices=("keep", "remove"))
     catalog.command(sub)
+    learning.command(sub, (*adoption.OPERATIONS, *execution.OPERATIONS, *native.OPERATIONS, *revisions.OPERATIONS),
+                     execution.MODES,
+                     execution.TOOLS, fixtures.CHECKS)
     return p.parse_args()
 
 
@@ -386,6 +403,8 @@ def execute(args, db):
         if args.event == "background":
             background(db)
             folder_day(db, catalog.scope_for(db, event.get("cwd") or Path.cwd()))
+            db.commit()
+            adoption.automatic(db, catalog.project(event.get("cwd") or Path.cwd()))
         elif args.event == "end":
             record_end(db, event)
         elif args.event == "permission":
@@ -394,6 +413,10 @@ def execute(args, db):
                 catalog.quietly(catalog.alert, db, "permission", "claude")
     elif args.action == "catalog":
         return catalog.execute(db, args)
+    elif args.action == "improve":
+        return personal.execute(db, catalog.scope_for(db, args.project), args)
+    elif args.action == "learn":
+        return adoption.execute(db, catalog.project(args.project), args, catalog.ENTRIES)
     elif args.action == "history":
         return history_command(db, args)
     elif args.action == "environment":

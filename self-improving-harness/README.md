@@ -13,7 +13,7 @@ Open Claude Code in a project on macOS, Linux or Windows with Python 3.9 or late
 /plugin install self-improving-harness@skills
 ```
 
-Restart Claude Code, then enter `/self-improving-harness:review` and ask “Which pieces would help in this project?” You can inspect every entry and turn one on or off by name. Installation starts local measurement. Each catalog piece waits for your consent. Git, Bash and Perl are required for the repository and shell protections. To leave the pilot, restore any existing hooks you enrolled, then use `/plugin uninstall harness-trials@skills`.
+Restart Claude Code, then enter `/self-improving-harness:review` and ask “Which pieces would help in this project?” You can inspect every entry and turn one on or off by name. Installation starts local measurement. Each catalog piece waits for your consent. Git, Bash and Perl are required for the repository and shell protections. To leave the pilot, restore any existing hooks you enrolled, then use `/plugin uninstall self-improving-harness@skills`.
 
 ## What you can try
 
@@ -74,7 +74,9 @@ Use the review skill to enroll an existing synchronous Bash command hook that on
 
 ## What a verdict means
 
-A session stays in one group for the duration of a trial. Its first measured close counts once if the assistant responded after assignment, including when the user needed no follow-up. The outcome is whether an eligible, completed session had at least one selected event after enrollment. The supported events are a re-ask, a hand-back, or a turn with a direct Bash clock query. The diagnostic report also gives turn-level counts. A re-ask and a hand-back use different denominators. The detectors recognize English and Korean patterns and can miss other phrasing.
+New commit-review trials count user corrections and investigation trials count reports of a recurring symptom. These are session-level proxies for rework. Existing trials retain their selected metric. A short approval after a recognizable request to send, delete or deploy is excluded from hand-backs. An explicit change of topic can exclude a request for a simpler explanation. Both filters are heuristic.
+
+A session stays in one group for the duration of a trial. Its first measured close counts once if the assistant responded after assignment, including when the user needed no follow-up. The outcome is whether an eligible, completed session had at least one selected event after enrollment. The events available for a custom hook are a re-ask, a hand-back, or a turn with a direct Bash clock query. The diagnostic report also gives turn-level counts. A re-ask and a hand-back use different denominators. The detectors recognize English and Korean patterns and can miss other phrasing.
 
 The background job reads a closed session's transcript locally. It compares the two groups at most once per elapsed trial day. The two-sided Hoeffding bound splits the error budget across the possible looks; its constants and deadline live in `scripts/runner.py` and `scripts/trials.py`. A clear difference can end a trial early. At four weeks the next evaluation records “no effect” if the difference is still unclear. Small samples and missing session-end events reduce the chance of detecting an effect. The result includes measured sessions per group and the total assigned.
 
@@ -89,6 +91,104 @@ The wrapper finds each machine's runner through `$HOME` and the data directory v
 ## Several machines of one user
 
 Set `HARNESS_TRIALS_SHARED` to a folder the user already syncs between their own machines, such as a directory in their dotfiles repository. Each machine writes its arm counts there under its host name, with no command text, path or transcript, and every verdict pools the counts of all of them, which shortens a trial. Syncing the folder is the user's own job; the plugin never commits or uploads it. Without the variable each machine judges alone.
+
+## Review the existing harness
+
+Use `python3 -B scripts/app.py learn audit --project DIR` for a read-only inventory of instructions, rules, Skills and hook registrations. Add `--include-user` to include user-level files and installed plugin caches. A repeated registration can belong to a different agent or plugin version. Check scope before consolidating. Generated instructions stay separate from the source. The result includes locations, sizes, fingerprints and any scan limits reached. It omits hook commands and instruction text.
+
+After enrolling referenced examples, add `--measure` to compare the largest eligible units or use `learn ablate --item ID --project DIR` for a specific rule or Skill. Each comparison replays the tasks through a local model with and without that unit. A token gain with no missed reference earns a removal recommendation for human review. This estimate applies only to the sampled tasks and this local model. Hook commands are never run by the audit. Use the advisory hook trial for live evidence and the safety audit for protection mistakes.
+
+## Local task history
+
+Run `python3 -B scripts/app.py learn scores --project DIR` for per-piece criteria, events, reviewed blocks, check trends, trial arms and independent task outcomes where available. Missing judgments stay unknown. Several pieces can contribute to one answer.
+
+The personal Skill pilot below collects labels. A separate `learn start --project DIR --consent` enables local imports. Add `--capture` only with consent to save future requests, final replies, follow-up text and tool names. Optional repeated `--input NAME` and a single `--output NAME` read named text files in the project at prompt and completion. A recognized credential or oversized example is skipped. The filter cannot identify all secrets. Use only approved nonsensitive projects. Inspect counts with `learn inspect --project DIR` and clear the local task history with `learn stop --project DIR --consent`.
+
+Use `learn import --file FILE --project DIR --consent` with a JSON array of examples. Each contains a session label in `session`, a `request` and the actual `result`, with optional `inputs` (filename to text), `feedback` and `expected` text. A user can supply a missing independent reference once via `learn reference --case ID --file FILE --project DIR --consent` or by replying `Expected output: ...` or `정답: ...`. The retention and size limits live in `scripts/learning.py`.
+
+Use `learn design --project DIR` to analyze enrolled work with a local model. One task family is proposed per run. The author sees excerpts from earlier sessions, including feedback outside the catalog vocabulary. It must cite multiple observed cases and supply literal triggers from their requests. Other sessions remain sealed for replay. The draft can contain original instructions and a Python function. Design alone never runs or installs the function.
+
+The default backend uses Swift and Apple Foundation Models when available. For an offline alternative set `HARNESS_LOCAL_GGUF` to an absolute path to a trusted local GGUF file and install `llama-cpp-python` in the selected interpreter. No remote fallback is configured. See `scripts/local_model.py` for per-run and rolling project limits. A failed model call consumes its reservation. A completed diagnosis survives author timeouts.
+
+## Replay real tasks
+
+Run `learn replay --project DIR` after enrolling local examples. A fresh local inference session answers each selected request with its original file inputs. The comparison arm gets the proposed instructions or executes the generated transformation. Timings include worker startup. The scorecard measures task execution, including inference tokens and local API charges. Authoring, training repairs and evaluation are separate work. This compares local backends, without reenacting network activity, production changes or the original agent's tool calls.
+
+Python transformations require Docker and a trusted, already installed `python:3.12-slim` image. Each run uses the pinned image ID and a fresh unprivileged container, with no project mounts or external network, a read-only root and resource limits. Inputs arrive via stdin. The host retains the reference and only accepts a bounded text result. A missing runtime stops execution. An instruction-only Skill needs no Docker.
+
+An independent reference takes priority. Otherwise the judge gets both artifacts in two orders in separate local sessions and must agree. This second method is a model estimate. The training partition alone can supply repair feedback. A held-out task, successful candidate results and a correctness or token gain are required. See `scripts/replay.py` for the selection and promotion tests. Completed comparisons are cached for retries on identical evidence.
+
+## Use a learned Skill
+
+Add `--auto` to the agreed `learn start` command for background discovery and replay at an active session start. The daily attempt is independent of the label pilot. Check `learn inspect --project DIR` for its last status. The next session can invite review of a successful comparison. Approval always names the exact candidate. Use `learn preview --project DIR` to see the code and report, then `learn approve --candidate TOKEN --project DIR --consent` only after review. A changed reference or a newer matching task invalidates the proposal. A replacement compares against the currently approved implementation with the same triggers.
+
+With capture enabled, matching requests trigger the approved version on the agreed inputs. Only a bounded output reaches the agent, as untrusted data. Without capture, invoke it on demand with `learn apply --file FILE --project DIR` and a JSON object containing `request` and optional `inputs`. Direct runs do not enroll a session. Matching live sessions follow the same holdout and retirement rules as the personal pilot. Use `learn keep`, `learn remove` or `learn rollback` with `--project DIR --revision NUMBER --consent`. Stopping full-task learning also clears these versions, their reports, drafts and stored examples. The two opt-ins and their histories are separate.
+
+## Execution preferences
+
+Use `learn capabilities --project DIR` to check command availability and count visible Skills and hook registrations. Add `--include-user` to scan user settings. An agent can report exposed tool categories with repeated `--exposed`. Historical use, files on disk and executable names cannot establish current access. No connected accounts or devices are queried.
+
+`learn policy --project DIR` shows the default. In an enrolled project add `--mode sandbox|manual|automatic --consent` to change it. Add `--revision NUMBER` for a learned version override, or use `--mode inherit` to return to the default. Existing approvals start in sandbox. Manual requires consent per operation, automatic requires a separate resource grant. Preferences alone never authorize writes. `learn revoke --project DIR --consent` resets the project and all overrides to sandbox. Add a revision to revoke only that version. Changing a setting invalidates prior approvals for that scope. `learn start --auto` only schedules analysis and replay.
+
+## Native CSV Skill
+
+The first adapter supports stable CSV deduplication on POSIX filesystems with hard links. It needs a locally approved executable revision, a local Docker daemon and the pinned image. Start in a disposable project with nonsensitive data. Use the installed plugin's trusted `python3 -X utf8 -B scripts/app.py` before each command below, and add `--project DIR` to each. In a Git checkout DIR resolves to its repository root.
+
+1. Replay examples with a header and repeated rows, review the candidate and approve that version as described above. Use `learn inspect` to find its revision. Set `learn policy --revision N --mode manual --consent` for the first run.
+2. Use `learn native-plan --revision N --input source.csv --output reports/clean.csv`. Choose one root file and a different new CSV in the root or an existing direct subdirectory. Use simple names with letters, digits, underscores, hyphens or spaces. Review the project, paths, permissions, mode and both proposed Skill files. Repeat with `native-install` in place of `native-plan`, adding `--candidate TOKEN --consent` only after confirmation. This authorizes reading that named input on invocation. In automatic mode it also permits future invocations on changing contents at that path to create the named output whenever absent.
+3. Start new Claude Code and Codex sessions. Look for the returned name in the project Skills. The fixed instructions in `.claude/skills` and `.agents/skills` delegate to this plugin. They contain no generated Python, example text or absolute paths. Both files must remain intact. Use `learn native-list` for names and local recovery records, including inactive installations.
+4. Invoke the Skill or use `learn csv-preview --revision N --item NAME`. Inspect the target and exact CSV. Use `learn csv-run --revision N --item NAME --candidate TOKEN --consent` after confirming that preview. Automatic mode also supports `csv-run` without the last two flags on explicit invocation. No timer or prompt hook writes files. Switching modes, changing the adapter or replacing the approved revision requires a fresh installation. Use `learn revoke` with the scope and consent described above to block further use.
+5. To undo the last creation, run `learn csv-undo --revision N --consent` **before** uninstalling. Use `learn native-remove --revision N --consent` to remove unchanged Skill files and forget the installation and recovery receipts. Empty directories can remain. Uninstall preserves CSV files. Starting fresh sessions refreshes discovery. Stopping learning invalidates access but keeps local installation metadata and receipts for explicit cleanup. Remove installations before uninstalling the plugin.
+
+Only bounded, regular UTF-8 comma-separated files are supported. The adapter sends one input to the isolated worker and checks the header, every field and original order against independent exact-row deduplication. It rejects uneven widths and cells starting with a formula marker (including signed numbers). Existing destinations, links and files changed since creation are protected. The agent's shell still needs permission to run the plugin. This workflow grants no authority for other project edits or external actions.
+
+For repeatable verification, run `HARNESS_DOCKER_TEST=1 HARNESS_CLIENT_TEST=1 python3 -B -m unittest discover -s tests -p test_native.py -v` with both CLIs installed. The client check initializes Claude Code and renders Codex prompt input with disposable homes. It checks discovery on fresh starts before and after uninstall. The Docker check uses synthetic model responses, real replay, a real CLI write and undo. Neither measures agent compliance or time saved.
+
+## Task fixtures
+
+Run `learn validate --project DIR --revision N --case ID --adapter KIND --consent` for an approved matching Skill and a single-input case with an independent reference. This invokes the existing isolated task worker. Use nonsensitive test data only. No credentials, remote destinations or project commands are needed. Outcomes include the environment, result and elapsed time. Missing dependencies or a failed worker cannot pass.
+
+- `document` checks an exact UTF-8 result on a temporary copy and verifies the original.
+- `code` stages the original in a temporary Git orphan worktree and checks the changed Python file with Git and Docker compilation. It never runs the candidate or the repository build.
+- `browser` renders escaped text into a fixed offline page in a fresh headless Chrome profile with a mock keychain and checks its DOM.
+- `api` compares a mock JSON response with status and body, or reads back an in-memory request with method (POST, PUT or PATCH), relative path and JSON body. URLs, credentials and extra headers are outside the request format. No service is contacted.
+- `ios` checks an escaped XML round trip on a booted simulator with `--device UUID`. `android` checks the payload digest on a running local emulator with `--device emulator-PORT`. Neither touches an app screen. These checks do not establish real device or production behavior.
+
+For the integration tests set HARNESS_BROWSER_TEST and HARNESS_DOCKER_TEST to 1. HARNESS_SIM_TEST and HARNESS_EMU_TEST select already running virtual devices by ID.
+
+## Review personal advice
+
+Use `learn audit --project DIR` to pick an item. The following commands also need `--project DIR`. Confirm personal ownership, local history storage and the comparison before `learn revise --item ID --change edit|merge|retire --owned --consent`. An edit uses a local model or a single plain replacement sentence supplied via `--file FILE`. Merge removes matching repetitions inside the same component. Retirement removes a rule line, a text Skill or the standalone reminder. Separate client registrations remain separate.
+
+The writer accepts untracked, user-owned, ordinary POSIX files in .claude/rules, text-only SKILL.md files in project agent skills directories, and standalone .claude/settings.local.json files containing only literal single-quoted echo reminders on SessionStart or UserPromptSubmit. No hook command runs. Mixed settings, protected checks, generated files, plugins, third-party content, links and repository-managed files are outside this workflow. Never assert ownership of a vendor or team file.
+
+The local model compares advice on independently referenced examples from separate sessions. Review the version, provenance, diff, misses and token delta. A token gain or a corrected example with all new outputs correct is required. Use `learn accept-change --version N --candidate TOKEN --consent` only after review. Use `learn changes` for history and `learn restore-change --version N --consent` for recovery. A later edit or ownership change blocks replacement. The local registry retains the original and applied content for recovery, including applied versions after learning stops. Restore before stopping to remove this history.
+
+## Weekly impact
+
+Run `learn weekly --project DIR` for a rolling seven-day report and the last automatically shown snapshot. The first eligible session start after seven days of full-task enrollment shows a local summary. Both clients share one delivery record per project on this computer. A quiet week needs no scheduled process. The next eligible session reports the latest seven days. Stopping task learning clears this report and its delivery record.
+
+Routines count distinct drafted task families. Proposals count eligible replay and advice comparisons. Applications include learned versions and accepted component changes. Merges and retirements can be subsets of those actions. The live sample counts a session per revision when its feedback window closes. The signal combines rework and tool errors. Compare the two denominators per revision before interpreting pooled rates. A worse live verdict uses the existing trial judge. An individual paired regression is a previously correct case that failed after a change.
+
+Model usage includes discovery, writing, repair and revision calls. Missing measurements are counted separately. Execution comparisons and fixture durations overlap model usage and should not be added to it. Direct native calls and time spent by the person are outside these estimates. No model call is needed for the report.
+
+## Personal Skill pilot
+
+Start in one project with `python3 -B scripts/app.py improve start --project DIR --consent`. Inspect with `improve inspect --project DIR`. Stop and clear the project's pilot observations with `improve stop --project DIR --consent`. These commands run from the plugin directory.
+
+The pilot groups evidence from separate sessions by project and task. A report distinguishes corrections, re-explanation requests, recurring symptoms and reported tool failures. An existing catalog entry is a possible remedy, subject to its normal eligibility and consent. A stated formatting preference alone does not establish failure. Recognized VAT, decimal and date choices are grouped by value and conflicts are flagged. See `scripts/patterns.py` for the supported tasks, review window and repetition threshold.
+
+The local registry keeps task labels, session IDs, timestamps, normalized choices and event types. The pilot never saves prompt text, command text or file contents. Old observations stop counting when the window ends and are pruned on the project's next work prompt. These records stay out of shared trial counts and the report card.
+
+Use `improve preview --project DIR` to inspect a proposed Skill. The generator composes task-specific Markdown from a closed vocabulary of instructional steps and display preferences. It holds back the latest conversation per signal, then checks the existing and proposed defaults against those masked task labels. It also checks that unrelated requests and explicit overrides receive no instruction. Conflicting or stale candidates cannot be activated. The evidence reports matching labels, conflicts, unexpected deliveries, instruction length and local replay time. It measures coverage only. No model call or past command runs, so output quality, billed tokens and end-to-end speed remain unknown.
+
+After reviewing the exact text, use `improve activate --candidate ID --project DIR --consent`. Each revision lives in the private SQLite registry. The plugin supplies the reviewed Markdown to Claude Code and Codex on matching prompts. It cannot install executable hooks, modify the evaluator or change project files. An explicit override in a request suppresses the Skill. Use `improve inspect --project DIR` to see revision IDs and `improve remove --revision NUMBER --project DIR --consent` to turn one off. Stopping observation clears the project's personal Skills too.
+
+A session-start offer follows the catalog's weekly limit and retry schedule. The first reply in that session can accept that exact proposal. New evidence can produce a replacement that combines steps into a single revision per task. Previous versions remain available. Inspection flags conflicting preferences and possible overlap with enabled catalog pieces for review. No catalog protection is changed.
+
+For each revision, about a fifth of eligible sessions receive no personal Skill. The first matching turn needs a Stop event. Within the next day the first follow-up can show a correction, recurring symptom, re-explanation request or another instruction about the same formatting field. A reported tool failure during the turn counts too. Only sessions with a full feedback window enter the comparison. These signals can miss mistakes or include unrelated work. See `scripts/skill_trials.py` and `scripts/trials.py` for the daily decision. A worse or inconclusive revision stops automatically. The next session in that project reports the decision. Version history and trial assignments remain local until the pilot is stopped.
+
+Use `improve keep --revision NUMBER --project DIR --consent` to keep an active version without further holdouts. Use `improve rollback --revision NUMBER --project DIR --consent` to start a fresh trial with a previously approved version. Both commands act only on personal Skills.
 
 ## Local interface
 

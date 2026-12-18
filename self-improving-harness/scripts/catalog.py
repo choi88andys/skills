@@ -13,18 +13,26 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import about
+import adoption
+import weekly
+import author
 import autonomy
 import basic_rules
 import claims
 import environment
 import habits
 import history
+import learning
 import metrics
 import notify
 import outbound
+import patterns
+import personal
 import protection
+import replay
 import provided
 import sheets
+import skill_trials
 import subagents
 import texts
 import tips
@@ -463,10 +471,10 @@ PIECES = (
     Entry("compaction-checkpoint", "hook", "context", "reasks", "compact",
           "Save a local checkpoint and restore it after compaction.", "",
           plain="When a long conversation is shortened to make room, your decisions and exact words are saved first and given back after, so you need not repeat them."),
-    Entry("commit-review", "skill", "verification", "handbacks", "commit",
+    Entry("commit-review", "skill", "verification", "corrections", "commit",
           "Score the staged diff and review changes that meet the risk criteria.", "",
           plain="Before Claude saves a change to the project history (a commit), a risky change is reviewed first."),
-    Entry("investigation", "skill", "verification", "handbacks", "debugging",
+    Entry("investigation", "skill", "verification", "recurrences", "debugging",
           "Test a root-cause hypothesis before editing and verify the original symptom.", workflows.INVESTIGATION,
           plain="When something is broken, Claude confirms the cause before changing anything, then checks that the original problem is gone."),
     Entry("unbacked-claims", "hook", "verification", "safety", "evidence-requests",
@@ -508,7 +516,7 @@ BASIC = tuple(Entry(key, "check", "basic rules", "computed", key,
               for key, instruction in basic_rules.RULES.items())
 ENTRIES = {entry.id: entry for entry in (*PIECES, *BASIC)}
 
-SCHEMA = workflows.SCHEMA + history.SCHEMA + """
+SCHEMA = workflows.SCHEMA + history.SCHEMA + patterns.SCHEMA + personal.SCHEMA + learning.SCHEMA + author.SCHEMA + replay.SCHEMA + adoption.SCHEMA + """
 CREATE TABLE IF NOT EXISTS catalog_checks (
     project TEXT, piece TEXT, baseline INTEGER, latest INTEGER, PRIMARY KEY(project,piece));
 CREATE TABLE IF NOT EXISTS catalog_signals(project TEXT, signal TEXT, PRIMARY KEY(project,signal));
@@ -815,6 +823,7 @@ def offer(db, scope, session, agent="claude"):
         db.execute("INSERT INTO metadata VALUES('welcomed', ?)", (time.time(),))
         greeting = texts.welcome(lang, agent)
     text = "\n\n".join(filter(None, (greeting, folder_line(db, scope, lang, agent), pdf_line(db, scope, lang),
+                                      quietly(weekly.notice, db, scope, lang),
                                       _offer(db, scope, session, lang, agent))))
     return {"systemMessage": text} if text else None
 
@@ -1009,6 +1018,9 @@ def evidence(db, scope, entry, lang, matches=None):
 
 
 def _offer(db, scope, session, lang, agent):
+    verdict = personal.notice(db, scope, lang, texts.VERDICTS) or quietly(adoption.notice, db, scope, lang)
+    if verdict:
+        return verdict
     now = time.time()
     count, = db.execute("SELECT count(DISTINCT instant) FROM catalog_offer_log WHERE instant>?",
                         (now - 7 * DAY,)).fetchone()
@@ -1016,6 +1028,10 @@ def _offer(db, scope, session, lang, agent):
         return None
     matches = signals(db, scope)
     candidates = eligible(db, scope, matches, agent)
+    if not candidates or candidates[0].id not in SETUP:
+        proposal = quietly(personal.offer, db, scope, session, lang, now)
+        if proposal:
+            return proposal
     if not candidates:
         return None
     db.execute("DELETE FROM catalog_offer_log WHERE instant<?", (now - 30 * DAY,))
@@ -1054,13 +1070,29 @@ def answer(db, scope, session, prompt):
     bare "no" or a prompt about something else offers it again after a wait that grows with each
     decline (LATER). Only that first prompt counts, so a later "yes" to something else cannot turn
     anything on."""
-    rows = db.execute("SELECT piece FROM catalog_offers WHERE project=? AND session=?", (scope, session)).fetchall()
+    rows = db.execute("SELECT piece,offered FROM catalog_offers WHERE project=? AND session=?", (scope, session)).fetchall()
     if not rows:
         return
     db.execute("UPDATE catalog_offers SET session=NULL WHERE project=? AND session=?", (scope, session))
     lang = texts.language(db)
     pieces = [r["piece"] for r in rows]
     kind = texts.reply_kind(prompt)
+    if any(p.startswith(personal.OFFER) for p in pieces):
+        if len(pieces) != 1:
+            return None  # No single proposal can own this reply.
+        piece = pieces[0]
+        if kind == "yes":
+            message = personal.accept(db, scope, piece, rows[0]["offered"], LATER[0], lang)
+            return _acknowledged(message, message)
+        if kind == "never":
+            db.execute("INSERT OR REPLACE INTO catalog_asks(project,piece,never) VALUES(?,?,1)", (scope, piece))
+            message = "이 제안은 다시 하지 않을게요." if lang == "ko" else "This Skill will not be offered again."
+        else:
+            put_off(db, scope, piece)
+            if kind not in ("later", "no"):
+                return None
+            message = "나중에 다시 물어볼게요." if lang == "ko" else "This Skill will be offered later."
+        return _acknowledged(message, message)
     if kind == "yes":
         if pieces == ["test-outcomes"]:
             return {"systemMessage": texts.choose_test(lang)}
@@ -1356,6 +1388,7 @@ def track_session(db, scope, sid, event):
         workflows.put(db, scope, sid, "habits", state)
         return None   # an answer to an offer is not part of the work
     stopped = state.pop("stopped", None)
+    quietly(patterns.observe, db, scope, sid, prompt, bool(stopped))
     if stopped and now - stopped > SLOW_REPLY:
         bump(db, scope, SLOW_REPLIES)
     state["prompts"] = state.get("prompts", 0) + 1
@@ -1523,9 +1556,11 @@ def remember_rule(db, scope, sid, prompt):
 def count_rules(db, scope, store=False):
     """How many standing instructions were given in RULE_SESSIONS or more conversations here within
     REPEAT_WINDOW; `store` keeps it as this project's signal and count."""
+    # Older hashes collapsed conflicting values. They cannot support a new recommendation.
     repeated, = db.execute("""SELECT count(*) FROM (SELECT shape FROM catalog_rules WHERE project=? AND instant>=?
+                              AND shape GLOB ?
                               GROUP BY shape HAVING count(*)>=?)""",
-                           (scope, time.time() - REPEAT_WINDOW, RULE_SESSIONS)).fetchone()
+                           (scope, time.time() - REPEAT_WINDOW, habits.RULE_VERSION + "*", RULE_SESSIONS)).fetchone()
     if store:
         db.execute("DELETE FROM catalog_signals WHERE project=? AND signal=?", (scope, REPEATED_RULES))
         db.execute("DELETE FROM catalog_evidence WHERE project=? AND signal=?", (scope, REPEATED_RULES))
@@ -1722,6 +1757,8 @@ def dispatch(db, event, skip=(), agent="claude"):
     if quick:
         db.execute("PRAGMA busy_timeout = 200")
     try:
+        if name in ("UserPromptSubmit", "Stop", "PostToolUseFailure"):
+            quietly(skill_trials.event, db, scope, sid, name, event.get("prompt") or "")
         quietly(operational_signals, db, scope, event)
         if name == "UserPromptSubmit" or (name == "PostToolUse" and tool in protection.EDIT_TOOLS):
             quietly(count_turn_edits, db, scope, sid, event)
@@ -1733,6 +1770,8 @@ def dispatch(db, event, skip=(), agent="claude"):
         if quick:
             db.execute("PRAGMA busy_timeout = 10000")
     rule = quietly(remember_rule, db, scope, sid, event.get("prompt") or "") if name == "UserPromptSubmit" else None
+    if name == "PostToolUseFailure":
+        quietly(patterns.failed_tool, db, scope, sid)
     repeat = None
     if name == "PostToolUse" and tool in protection.SHELL_TOOLS:
         # Counted in every project, piece on or not: a registry busy with file-history's copy costs this
@@ -1767,6 +1806,11 @@ def dispatch(db, event, skip=(), agent="claude"):
         db.commit()
         outbound.remember(db, scope, sid, event)
         db.commit()
+    observed = []
+    if name == "UserPromptSubmit":
+        advice = quietly(personal.hint, db, scope, event.get("prompt") or "", sid)
+        if advice:
+            hints.append(advice)
     for piece in active:
         entry = ENTRIES[piece]
         if piece == "test-outcomes":
@@ -1875,6 +1919,7 @@ def dispatch(db, event, skip=(), agent="claude"):
             if piece == "reader-first" and "brief-first" in active and draft_request(prompt):
                 continue   # brief-first asks who reads it, and more
             if calls_for(piece, prompt) and assigned(db, scope, entry, sid):
+                observed.append(piece)
                 if piece == "commit-review":
                     hint = workflows.commit_review(scope)
                 elif piece == ABOUT_ME:
@@ -1895,6 +1940,14 @@ def dispatch(db, event, skip=(), agent="claude"):
             if result["matches"]:
                 hints.append(f"{key}: {result['matches']} candidate locations. {ENTRIES[key].instruction}")
                 record(db, scope, key, "shown")
+    if name in ("UserPromptSubmit", "Stop", "PostToolUse", "PostToolUseFailure"):
+        # Folder-scoped protections may reach a parent. Trace consent never extends to a different root.
+        if quietly(learning.config, db, scope) and quietly(project, event.get("cwd") or Path.cwd()) == scope:
+            quietly(learning.observe, db, scope, event, observed)
+            if name == "UserPromptSubmit":
+                output = quietly(adoption.hook, db, scope, sid, event.get("prompt") or "")
+                if output:
+                    hints.append(output)
     if name == "Stop" and "wait-alerts" not in skip and on_anywhere(db, "wait-alerts"):
         # Reached only when no piece kept the turn going: Claude is waiting for the person now.
         quietly(alert, db, "paused" if event.get("background_tasks") else "finished", agent)

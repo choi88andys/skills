@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.20.1 (2026-12-18)
+
+- Encode and inspect mock API requests offline. Reject duplicate JSON keys and unsupported destinations.
+
+## 0.20.0 (2026-12-18)
+
+- Show one local weekly impact summary per enrolled project across both clients. Include trial group sizes, observed regressions, comparison costs and missing evidence.
+
+## 0.19.0 (2026-12-18)
+
+- Compare, review and restore personal advisory rules, text Skills and literal reminder hooks. Block stale, managed and protective files.
+
+## 0.18.0 (2026-12-18)
+
+- Validate learned artifacts on temporary copies, disposable Git worktrees, isolated browser profiles, explicit simulators and emulators or mock JSON responses.
+
+## 0.17.0 (2026-12-18)
+
+- Install a reviewed project Skill for Claude Code and Codex. Deduplicate CSV records through a local, isolated Python worker and a separate, create-only file adapter. Require an exact grant, check the result independently and preserve later edits during recovery.
+
+## 0.16.0 (2026-12-18)
+
+- Report project capabilities separately from access. Save revocable project and revision preferences. Existing approvals stay sandboxed.
+
+## 0.15.0 (2026-12-18)
+
+- Inventory existing rules, Skills and hook registrations. Compare instruction removal on independently referenced tasks and leave live files alone.
+- Offer reviewed candidates from opt-in background replay. Tie adoption to the tested version, track live effects and restore earlier revisions.
+- Replay whole tasks in isolated workers, repair on training examples and compare held-out results with frozen references or order-reversed judgment.
+- Discover recurring causes with an offline model and draft original instructions and Python transformations. Keep a session holdout and checkpoint discovery separately from generation.
+- Add per-piece outcome reports and separate opt-in storage of bounded local task examples with immutable references.
+
+## 0.14.0 (2026-12-18)
+
+- Offer a personal Skill at session start in opted-in projects. Compare matching conversations, retire inconclusive or worse revisions, and support explicit keep, removal, consolidation and rollback. Report conflicts and overlapping catalog choices for review.
+
+- Generate a project Skill from recurring needs, compare its coverage against the current version on held-out observations, and require approval of the exact candidate.
+- Add opt-in project diagnostics for repeated feedback, tool failures and format preferences in separate conversations.
+- Separate consent and topic changes from rework. Use corrections and recurring symptoms in new review and investigation trials. Count repeated preferences by value, excluding legacy hashes that lost those distinctions.
+
 ## 0.13.0 (2026-12-16)
 
 - Offer preventive protections during setup without treating shell commands as evidence of danger. Keep the user's choices, retry schedule and manual controls.

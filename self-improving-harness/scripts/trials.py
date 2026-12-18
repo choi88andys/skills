@@ -18,6 +18,7 @@ from metrics import METRICS, counts, headless, records
 from basic_rules import RENAMED
 from catalog import SCHEMA as CATALOG_SCHEMA
 import locks
+import skill_trials
 from environment import data_dir
 from runner import DATABASE, DAY, DURATION
 
@@ -485,6 +486,7 @@ def verdict(sample, expired, machines=1):
 
 def daily(db, now):
     db.execute("BEGIN IMMEDIATE")
+    skill_trials.daily(db, now, verdict)
     for row in db.execute("SELECT * FROM trials WHERE state='running' AND choice IS NULL").fetchall():
         # The first look is after one complete day. A late launch still takes just one look.
         look = min(DURATION // DAY, int((now - row["started"]) // DAY))

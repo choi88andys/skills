@@ -64,6 +64,30 @@ Setup can suggest a protection before anything goes wrong. An ordinary command d
 
 A choice belongs to one project folder on this computer, except about-me, work-folder, wait-alerts and autonomy, which are asked once for the computer.
 
+## Try a personal Skill
+
+Ask “Find recurring problems in this folder and suggest a personal Skill.” If you agree, this computer stores local task labels, conversation IDs, timestamps, normalized preferences and feedback types. The pilot keeps no copies of your messages or files. A repeated preference, such as the same date format on reports, can prompt an offer at the next session start. Say yes to try it in that folder. A specific instruction for today's report takes priority.
+
+The plugin skips the Skill in about one in five matching conversations to compare rework and tool failures. It turns the Skill off if results worsen or remain inconclusive after four weeks. Ask to keep a version, check for overlaps, restore an earlier version, or turn one Skill off. Stopping the pilot removes all personal Skills and their evidence in that project.
+
+## Learn from actual task examples
+
+Ask to analyze repeated problems using selected examples. This needs separate consent. Choose between importing approved examples and recording future project requests, replies, feedback and tool names. Include only named text files and avoid sensitive data. Background discovery and replay are optional. The worker needs a local model and runtime. Executable tasks also need Docker and a preinstalled Python image.
+
+Reply with “Expected output: ...” to provide a reference. Otherwise the model compares the answers twice with their order reversed. Ask to review the new Skill, its code and its comparisons before accepting. For future recording, matching approved results return to the active agent's conversation. Ask to stop full task learning to clear the examples, generated versions and replay evidence.
+
+Ask to audit the existing harness for overlaps or to measure what happens without a rule. The audit leaves the files in place. Include user settings only if you want them checked too.
+
+Ask which tools are visible in this project. Start with isolated results, ask for approval on every use or choose automatic use within a separately approved scope. You can choose a different mode for one version or revoke access. Background analysis cannot grant write access.
+
+For CSV cleanup, ask to try the approved deduplication Skill on a copy. Choose a source and a new result file. Confirm the two project Skill files, restart both clients and review the first result before saving. Automatic mode lets later requests create the same named output when absent, even if the input changed. The header, order and leading zeros are preserved in the file. Ask to revoke access, undo the last unchanged output, then remove the Skill. An edited file stays in place. This requires a POSIX host and local Docker.
+
+Ask to test a learned version on one example with a known answer. Choose the environment before the run. A simulated request, response or a device data check cannot establish that a live service or app works.
+
+Ask to shorten a personal reminder, consolidate repeated advice or retire a local Skill. Confirm that you own it and review the exact change and test results. You can restore the original unless the file has since changed.
+
+After a week of local task learning, a session can show a summary of the past seven days. Ask for the weekly report for group sizes, rework, changes and model costs. A small or incomplete sample cannot tell you how much time you saved.
+
 ## Pieces that help without code
 
 - **about-me**: asked once for the computer, not per folder. Claude asks a few short questions about your work (your role, whether you write code, the programs and units you use, what you can check yourself) and saves the answers in the instruction file every conversation reads. Change them any time by asking.
