@@ -22,6 +22,17 @@ class Fixtures(Lab):
         self.pair("api", '{"status":200,"body":"ok"}')
         self.assertEqual(fixtures.check("api", "", "{}", "{}")["status"], "failed")
 
+    def test_read_back_mock_request_without_any_network(self):
+        request = '{"method":"POST","path":"/orders","body":{"id":"0001"}}'
+        with patch("socket.create_connection", side_effect=AssertionError):
+            self.pair("api", request)
+            for changed in (request.replace("0001", "1"), request.replace("POST", "PUT"),
+                            request.replace("orders", "other"), request.replace('"id":', '"id":1,"id":')):
+                self.assertEqual(fixtures.check("api", "", changed, request)["status"], "failed")
+            for bad in (request.replace("/orders", "https://example.com"), request.replace("POST", "DELETE"),
+                        request.replace('"body":', '"headers":{},"body":')):
+                self.assertEqual(fixtures.check("api", "", bad, bad)["status"], "failed")
+
     def test_denied_device_or_missing_tool_is_not_a_pass(self):
         for adapter in ("ios", "android"):
             self.assertEqual(fixtures.check(adapter, "", "x", "x", "physical")["status"], "unsupported")
