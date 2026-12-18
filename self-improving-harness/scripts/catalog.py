@@ -38,6 +38,7 @@ import texts
 import tips
 import workfiles
 import workflows
+import worktrees
 from runner import DAY, held_out
 
 WEEKLY_OFFERS = 2
@@ -516,7 +517,7 @@ BASIC = tuple(Entry(key, "check", "basic rules", "computed", key,
               for key, instruction in basic_rules.RULES.items())
 ENTRIES = {entry.id: entry for entry in (*PIECES, *BASIC)}
 
-SCHEMA = workflows.SCHEMA + history.SCHEMA + patterns.SCHEMA + personal.SCHEMA + learning.SCHEMA + author.SCHEMA + replay.SCHEMA + adoption.SCHEMA + """
+SCHEMA = workflows.SCHEMA + history.SCHEMA + patterns.SCHEMA + personal.SCHEMA + learning.SCHEMA + author.SCHEMA + replay.SCHEMA + adoption.SCHEMA + worktrees.SCHEMA + """
 CREATE TABLE IF NOT EXISTS catalog_checks (
     project TEXT, piece TEXT, baseline INTEGER, latest INTEGER, PRIMARY KEY(project,piece));
 CREATE TABLE IF NOT EXISTS catalog_signals(project TEXT, signal TEXT, PRIMARY KEY(project,signal));
@@ -822,9 +823,10 @@ def offer(db, scope, session, agent="claude"):
     if not db.execute("SELECT 1 FROM metadata WHERE key='welcomed'").fetchone():
         db.execute("INSERT INTO metadata VALUES('welcomed', ?)", (time.time(),))
         greeting = texts.welcome(lang, agent)
+    scopes = worktrees.resolve(db, scope)
     text = "\n\n".join(filter(None, (greeting, folder_line(db, scope, lang, agent), pdf_line(db, scope, lang),
-                                      quietly(weekly.notice, db, scope, lang),
-                                      _offer(db, scope, session, lang, agent))))
+                                      quietly(weekly.notice, db, scopes.tasks, lang),
+                                      _offer(db, scope, session, lang, agent, scopes))))
     return {"systemMessage": text} if text else None
 
 
@@ -1017,8 +1019,10 @@ def evidence(db, scope, entry, lang, matches=None):
     return " ".join(filter(None, (seen, texts.reason(entry.id, lang))))
 
 
-def _offer(db, scope, session, lang, agent):
-    verdict = personal.notice(db, scope, lang, texts.VERDICTS) or quietly(adoption.notice, db, scope, lang)
+def _offer(db, scope, session, lang, agent, scopes):
+    verdict = (personal.notice(db, scopes.labels, lang, texts.VERDICTS, False)
+               or personal.notice(db, scopes.tasks, lang, texts.VERDICTS, True)
+               or quietly(adoption.notice, db, scopes.tasks, lang))
     if verdict:
         return verdict
     now = time.time()
@@ -1029,8 +1033,13 @@ def _offer(db, scope, session, lang, agent):
     matches = signals(db, scope)
     candidates = eligible(db, scope, matches, agent)
     if not candidates or candidates[0].id not in SETUP:
-        proposal = quietly(personal.offer, db, scope, session, lang, now)
+        proposal = quietly(personal.offer, db, scopes.labels, session, lang, now)
         if proposal:
+            if db.execute("SELECT 1 FROM learning_shares WHERE project=? AND pilot='improve'",
+                          (scopes.labels,)).fetchone():
+                prefix = ("이 기능은 공유를 켠 같은 저장소의 worktree에도 적용돼요." if lang == "ko" else
+                          "This trial also covers linked worktrees sharing this project's advice.")
+                return prefix + " " + proposal
             return proposal
     if not candidates:
         return None
@@ -1072,7 +1081,15 @@ def answer(db, scope, session, prompt):
     anything on."""
     rows = db.execute("SELECT piece,offered FROM catalog_offers WHERE project=? AND session=?", (scope, session)).fetchall()
     if not rows:
-        return
+        owner = worktrees.resolve(db, scope).labels
+        if owner == scope:
+            return
+        # A linked reply can only answer personal advice, never a catalog permission.
+        rows = db.execute("""SELECT piece,offered FROM catalog_offers
+                           WHERE project=? AND session=? AND piece GLOB 'pilot:*'""", (owner, session)).fetchall()
+        if not rows:
+            return
+        scope = owner
     db.execute("UPDATE catalog_offers SET session=NULL WHERE project=? AND session=?", (scope, session))
     lang = texts.language(db)
     pieces = [r["piece"] for r in rows]
@@ -1371,7 +1388,7 @@ def term_examples(db, scope, limit=3):
                                      (scope, limit))]
 
 
-def track_session(db, scope, sid, event):
+def track_session(db, scope, sid, event, labels):
     """One conversation's habits, counted in every project, piece on or not: its messages, the
     corrections in a row, how long the person took to answer after Claude finished, and whether a
     multi-step request named a period. Returns the state after this event."""
@@ -1388,7 +1405,7 @@ def track_session(db, scope, sid, event):
         workflows.put(db, scope, sid, "habits", state)
         return None   # an answer to an offer is not part of the work
     stopped = state.pop("stopped", None)
-    quietly(patterns.observe, db, scope, sid, prompt, bool(stopped))
+    quietly(patterns.observe, db, labels, sid, prompt, bool(stopped))
     if stopped and now - stopped > SLOW_REPLY:
         bump(db, scope, SLOW_REPLIES)
     state["prompts"] = state.get("prompts", 0) + 1
@@ -1753,16 +1770,20 @@ def dispatch(db, event, skip=(), agent="claude"):
             scope = scope_for(db, next(p for p in target.parents if p.is_dir()))
     # Counting what a reply or a tool call shows must never make the person wait: a registry busy with
     # file-history's copy costs these counts, not the connection's 10 seconds after each edit or reply.
+    scopes = (worktrees.resolve(db, scope) if name in ("UserPromptSubmit", "PostToolUse", "Stop", "PostToolUseFailure")
+              else worktrees.Scopes(scope, scope))
     quick = name in ("PostToolUse", "Stop")
     if quick:
         db.execute("PRAGMA busy_timeout = 200")
     try:
         if name in ("UserPromptSubmit", "Stop", "PostToolUseFailure"):
-            quietly(skill_trials.event, db, scope, sid, name, event.get("prompt") or "")
+            for owner in dict.fromkeys(scopes):
+                quietly(skill_trials.event, db, owner, sid, name, event.get("prompt") or "",
+                        None if scopes.labels == scopes.tasks else owner == scopes.tasks)
         quietly(operational_signals, db, scope, event)
         if name == "UserPromptSubmit" or (name == "PostToolUse" and tool in protection.EDIT_TOOLS):
             quietly(count_turn_edits, db, scope, sid, event)
-        habit = quietly(track_session, db, scope, sid, event) if name in ("UserPromptSubmit", "Stop") else None
+        habit = quietly(track_session, db, scope, sid, event, scopes.labels) if name in ("UserPromptSubmit", "Stop") else None
         receipt = quietly(receipt_reason, db, scope, sid, event) if name == "Stop" else None
         if receipt:
             quietly(bump, db, scope, UNNAMED_CHANGES)
@@ -1771,7 +1792,7 @@ def dispatch(db, event, skip=(), agent="claude"):
             db.execute("PRAGMA busy_timeout = 10000")
     rule = quietly(remember_rule, db, scope, sid, event.get("prompt") or "") if name == "UserPromptSubmit" else None
     if name == "PostToolUseFailure":
-        quietly(patterns.failed_tool, db, scope, sid)
+        quietly(patterns.failed_tool, db, scopes.labels, sid)
     repeat = None
     if name == "PostToolUse" and tool in protection.SHELL_TOOLS:
         # Counted in every project, piece on or not: a registry busy with file-history's copy costs this
@@ -1808,7 +1829,7 @@ def dispatch(db, event, skip=(), agent="claude"):
         db.commit()
     observed = []
     if name == "UserPromptSubmit":
-        advice = quietly(personal.hint, db, scope, event.get("prompt") or "", sid)
+        advice = quietly(personal.hint, db, scopes.labels, event.get("prompt") or "", sid)
         if advice:
             hints.append(advice)
     for piece in active:
@@ -1941,11 +1962,11 @@ def dispatch(db, event, skip=(), agent="claude"):
                 hints.append(f"{key}: {result['matches']} candidate locations. {ENTRIES[key].instruction}")
                 record(db, scope, key, "shown")
     if name in ("UserPromptSubmit", "Stop", "PostToolUse", "PostToolUseFailure"):
-        # Folder-scoped protections may reach a parent. Trace consent never extends to a different root.
-        if quietly(learning.config, db, scope) and quietly(project, event.get("cwd") or Path.cwd()) == scope:
-            quietly(learning.observe, db, scope, event, observed)
-            if name == "UserPromptSubmit":
-                output = quietly(adoption.hook, db, scope, sid, event.get("prompt") or "")
+        # Share evidence only for registered worktrees. Files always belong to the active checkout.
+        if quietly(learning.config, db, scopes.tasks) and quietly(project, event.get("cwd") or Path.cwd()) == scope:
+            captured = quietly(learning.observe, db, scopes.tasks, event, observed, scope)
+            if captured and name == "UserPromptSubmit":
+                output = quietly(adoption.hook, db, scopes.tasks, sid, event.get("prompt") or "")
                 if output:
                     hints.append(output)
     if name == "Stop" and "wait-alerts" not in skip and on_anywhere(db, "wait-alerts"):

@@ -41,6 +41,10 @@ Use `catalog check` to inspect candidate locations in project instructions and s
 
 For requests in any language to use the commit or investigation workflow, invoke `catalog run commit-review` or `catalog run investigation` inside the current Claude session and project. Apply the returned instructions only when delivered. To preserve decisions before compaction, write a private local note covering the goal, the user's exact constraints, verification results and next action. Save it with `catalog checkpoint --file NOTE` in that project. An enabled checkpoint restores the prepared note once after compaction in the same session.
 
+## Linked Git worktrees
+
+Ask which scope the user intends only if unclear. Keep a single checkout by default. For explicit sharing, explain that current and future linked worktrees of this local clone share observations, trial choices and proposals. Apply `--worktrees` to the agreed start command at the primary checkout separately for improve and learn. Explain capture and background analysis independently. Named files are read in each active checkout. Check inspect in a linked checkout and report any independent enrollment. Stop shared learning at the primary checkout. Never copy file grants, execution policies or native installations to another worktree.
+
 ## Personal Skill pilot
 
 For recurring problems in a project, run `improve inspect --project DIR`. Explain the task, how many distinct conversations showed the pattern and which existing piece could help. Check its availability and the user's choices before suggesting it. A stated preference alone does not establish a failure. Explain that the pilot stores task labels, normalized choices, session IDs, timestamps and outcome labels locally. Start only on explicit agreement with `improve start --project DIR --consent`. Explain that stopping also clears the project's generated Skills. On a request to stop, use `improve stop --project DIR --consent` to stop observation and clear pilot evidence for that project.

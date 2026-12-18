@@ -98,6 +98,14 @@ Use `python3 -B scripts/app.py learn audit --project DIR` for a read-only invent
 
 After enrolling referenced examples, add `--measure` to compare the largest eligible units or use `learn ablate --item ID --project DIR` for a specific rule or Skill. Each comparison replays the tasks through a local model with and without that unit. A token gain with no missed reference earns a removal recommendation for human review. This estimate applies only to the sampled tasks and this local model. Hook commands are never run by the audit. Use the advisory hook trial for live evidence and the safety audit for protection mistakes.
 
+## Learning across Git worktrees
+
+Add `--worktrees` to `improve start --project DIR --consent` for labels or `learn start --project DIR --consent` for full tasks. Use the primary checkout as DIR. Each pilot requires a separate choice. Include the agreed capture options again when expanding an existing enrollment. Without an explicit expansion existing enrollments stay local. These settings live in the local registry and do not change Git config or tracked files.
+
+Sharing covers current and future linked worktrees registered with that checkout on this machine. The plugin checks the primary Git directory's identity and both directions of the link. Another clone, a submodule or a worktree with its own enrollment stays independent. Existing histories are not merged. Stopping an independent worktree enrollment keeps it off for the lifetime of the current shared enrollment. Use the corresponding inspect command in a worktree to see the primary and current paths. Change or stop a shared enrollment at its primary checkout. Stopping clears that pilot's shared history and ends sharing.
+
+Shared worktrees use the same capture preferences, approved learning trials, proposals, background analysis and weekly summary. Named inputs and outputs always come from the active worktree. A task started in one checkout cannot take its answer from another. Protection settings, audits, advisory file edits, execution policies, native installations and write permissions remain checkout-specific. Review operations on physical files in their own checkout.
+
 ## Local task history
 
 Run `python3 -B scripts/app.py learn scores --project DIR` for per-piece criteria, events, reviewed blocks, check trends, trial arms and independent task outcomes where available. Missing judgments stay unknown. Several pieces can contribute to one answer.

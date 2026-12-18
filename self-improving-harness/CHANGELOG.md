@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.21.0 (2026-12-18)
+
+- Opt into shared learning for a local Git checkout and its linked worktrees. Share evidence, proposals, trials and the weekly report independently for each pilot. Keep files, native grants and protections local to their checkout.
+
 ## 0.20.1 (2026-12-18)
 
 - Encode and inspect mock API requests offline. Reject duplicate JSON keys and unsupported destinations.
