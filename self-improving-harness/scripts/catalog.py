@@ -19,6 +19,7 @@ import claims
 import environment
 import habits
 import history
+import learning
 import metrics
 import notify
 import outbound
@@ -511,7 +512,7 @@ BASIC = tuple(Entry(key, "check", "basic rules", "computed", key,
               for key, instruction in basic_rules.RULES.items())
 ENTRIES = {entry.id: entry for entry in (*PIECES, *BASIC)}
 
-SCHEMA = workflows.SCHEMA + history.SCHEMA + patterns.SCHEMA + personal.SCHEMA + """
+SCHEMA = workflows.SCHEMA + history.SCHEMA + patterns.SCHEMA + personal.SCHEMA + learning.SCHEMA + """
 CREATE TABLE IF NOT EXISTS catalog_checks (
     project TEXT, piece TEXT, baseline INTEGER, latest INTEGER, PRIMARY KEY(project,piece));
 CREATE TABLE IF NOT EXISTS catalog_signals(project TEXT, signal TEXT, PRIMARY KEY(project,signal));
@@ -1800,6 +1801,7 @@ def dispatch(db, event, skip=(), agent="claude"):
         db.commit()
         outbound.remember(db, scope, sid, event)
         db.commit()
+    observed = []
     if name == "UserPromptSubmit":
         advice = quietly(personal.hint, db, scope, event.get("prompt") or "", sid)
         if advice:
@@ -1912,6 +1914,7 @@ def dispatch(db, event, skip=(), agent="claude"):
             if piece == "reader-first" and "brief-first" in active and draft_request(prompt):
                 continue   # brief-first asks who reads it, and more
             if calls_for(piece, prompt) and assigned(db, scope, entry, sid):
+                observed.append(piece)
                 if piece == "commit-review":
                     hint = workflows.commit_review(scope)
                 elif piece == ABOUT_ME:
@@ -1932,6 +1935,10 @@ def dispatch(db, event, skip=(), agent="claude"):
             if result["matches"]:
                 hints.append(f"{key}: {result['matches']} candidate locations. {ENTRIES[key].instruction}")
                 record(db, scope, key, "shown")
+    if name in ("UserPromptSubmit", "Stop", "PostToolUse", "PostToolUseFailure"):
+        # Folder-scoped protections may reach a parent. Trace consent never extends to a different root.
+        if quietly(learning.config, db, scope) and quietly(project, event.get("cwd") or Path.cwd()) == scope:
+            quietly(learning.observe, db, scope, event, observed)
     if name == "Stop" and "wait-alerts" not in skip and on_anywhere(db, "wait-alerts"):
         # Reached only when no piece kept the turn going: Claude is waiting for the person now.
         quietly(alert, db, "paused" if event.get("background_tasks") else "finished", agent)

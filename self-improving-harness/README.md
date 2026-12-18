@@ -92,6 +92,14 @@ The wrapper finds each machine's runner through `$HOME` and the data directory v
 
 Set `HARNESS_TRIALS_SHARED` to a folder the user already syncs between their own machines, such as a directory in their dotfiles repository. Each machine writes its arm counts there under its host name, with no command text, path or transcript, and every verdict pools the counts of all of them, which shortens a trial. Syncing the folder is the user's own job; the plugin never commits or uploads it. Without the variable each machine judges alone.
 
+## Local task history
+
+Run `python3 -B scripts/app.py learn scores --project DIR` for per-piece criteria, events, reviewed blocks, check trends, trial arms and independent task outcomes where available. Missing judgments stay unknown. Several pieces can contribute to one answer.
+
+The personal Skill pilot below collects labels. A separate `learn start --project DIR --consent` enables local imports. Add `--capture` only with consent to save future requests, final replies, follow-up text and tool names. Optional repeated `--input NAME` and a single `--output NAME` read named text files in the project at prompt and completion. A recognized credential or oversized example is skipped. The filter cannot identify all secrets. Use only approved nonsensitive projects. Inspect counts with `learn inspect --project DIR` and clear the local task history with `learn stop --project DIR --consent`.
+
+Use `learn import --file FILE --project DIR --consent` with a JSON array of examples. Each contains a session label in `session`, a `request` and the actual `result`, with optional `inputs` (filename to text), `feedback` and `expected` text. A user can supply a missing independent reference once via `learn reference --case ID --file FILE --project DIR --consent` or by replying `Expected output: ...` or `정답: ...`. The retention and size limits live in `scripts/learning.py`.
+
 ## Personal Skill pilot
 
 Start in one project with `python3 -B scripts/app.py improve start --project DIR --consent`. Inspect with `improve inspect --project DIR`. Stop and clear the project's pilot observations with `improve stop --project DIR --consent`. These commands run from the plugin directory.
