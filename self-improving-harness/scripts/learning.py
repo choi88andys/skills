@@ -38,6 +38,9 @@ OPERATIONS = ["validate", "start", "stop", "inspect", "import", "reference", "sc
 def command(sub, operations, modes, tools, adapters):
     p = sub.add_parser("learn", help="Opt in to local analysis of task examples")
     p.add_argument("operation", choices=[*OPERATIONS, *operations])
+    p.add_argument("--owned", action="store_true")
+    p.add_argument("--version", type=int)
+    p.add_argument("--change", choices=("edit", "merge", "retire"))
     p.add_argument("--adapter", choices=tuple(adapters))
     p.add_argument("--device")
     p.add_argument("--exposed", action="append", choices=tuple(tools), default=[])

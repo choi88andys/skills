@@ -117,7 +117,9 @@ def scan(scope, include_user=False):
             text = learning.read_text(path, MAX_BYTES)
             if kind == "hook":
                 for i, (event, key) in enumerate(hooks(json.loads(text)), 1):
-                    records.append(dict(kind=kind, path=str(file), position=i, event=event, key=key, protected=True))
+                    token = learning.digest([str(file), i, key])[:24]
+                    records.append(dict(kind=kind, path=str(file), position=i, event=event, key=key,
+                                        id=token, protected=True))
                 continue
             generated = bool(GENERATED.search(text[:512]))
             for line, body in instructions(text, kind):

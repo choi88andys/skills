@@ -156,6 +156,14 @@ Run `learn validate --project DIR --revision N --case ID --adapter KIND --consen
 
 For the integration tests set HARNESS_BROWSER_TEST and HARNESS_DOCKER_TEST to 1. HARNESS_SIM_TEST and HARNESS_EMU_TEST select already running virtual devices by ID.
 
+## Review personal advice
+
+Use `learn audit --project DIR` to pick an item. The following commands also need `--project DIR`. Confirm personal ownership, local history storage and the comparison before `learn revise --item ID --change edit|merge|retire --owned --consent`. An edit uses a local model or a single plain replacement sentence supplied via `--file FILE`. Merge removes matching repetitions inside the same component. Retirement removes a rule line, a text Skill or the standalone reminder. Separate client registrations remain separate.
+
+The writer accepts untracked, user-owned, ordinary POSIX files in .claude/rules, text-only SKILL.md files in project agent skills directories, and standalone .claude/settings.local.json files containing only literal single-quoted echo reminders on SessionStart or UserPromptSubmit. No hook command runs. Mixed settings, protected checks, generated files, plugins, third-party content, links and repository-managed files are outside this workflow. Never assert ownership of a vendor or team file.
+
+The local model compares advice on independently referenced examples from separate sessions. Review the version, provenance, diff, misses and token delta. A token gain or a corrected example with all new outputs correct is required. Use `learn accept-change --version N --candidate TOKEN --consent` only after review. Use `learn changes` for history and `learn restore-change --version N --consent` for recovery. A later edit or ownership change blocks replacement. The local registry retains the original and applied content for recovery, including applied versions after learning stops. Restore before stopping to remove this history.
+
 ## Personal Skill pilot
 
 Start in one project with `python3 -B scripts/app.py improve start --project DIR --consent`. Inspect with `improve inspect --project DIR`. Stop and clear the project's pilot observations with `improve stop --project DIR --consent`. These commands run from the plugin directory.
