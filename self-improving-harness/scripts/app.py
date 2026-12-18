@@ -23,6 +23,7 @@ import learning
 import locks
 import personal
 import texts
+import worktrees
 from metrics import METRICS, diagnose, instant
 from trials import (
     ADVISORY_EVENTS,
@@ -335,6 +336,7 @@ def cli():
     pilot.add_argument("--candidate")
     pilot.add_argument("--revision", type=int)
     pilot.add_argument("--project", default=".")
+    pilot.add_argument("--worktrees", action="store_true")
     pilot.add_argument("--consent", action="store_true")
     inv = sub.add_parser("inventory")
     inv.add_argument("--settings", type=Path, default=CLAUDE / "settings.json")
@@ -404,7 +406,8 @@ def execute(args, db):
             background(db)
             folder_day(db, catalog.scope_for(db, event.get("cwd") or Path.cwd()))
             db.commit()
-            adoption.automatic(db, catalog.project(event.get("cwd") or Path.cwd()))
+            root = catalog.project(event.get("cwd") or Path.cwd())
+            adoption.automatic(db, worktrees.resolve(db, root).tasks)
         elif args.event == "end":
             record_end(db, event)
         elif args.event == "permission":
@@ -414,9 +417,11 @@ def execute(args, db):
     elif args.action == "catalog":
         return catalog.execute(db, args)
     elif args.action == "improve":
-        return personal.execute(db, catalog.scope_for(db, args.project), args)
+        return worktrees.command(db, catalog.scope_for(db, args.project), args,
+                                 lambda scope: personal.execute(db, scope, args))
     elif args.action == "learn":
-        return adoption.execute(db, catalog.project(args.project), args, catalog.ENTRIES)
+        return worktrees.command(db, catalog.project(args.project), args,
+                                 lambda scope: adoption.execute(db, scope, args, catalog.ENTRIES))
     elif args.action == "history":
         return history_command(db, args)
     elif args.action == "environment":

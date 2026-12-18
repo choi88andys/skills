@@ -268,11 +268,12 @@ def accept(db, scope, piece, offered, ttl, lang):
             else "The proposal expired or changed. Nothing was enabled.")
 
 
-def notice(db, scope, lang, verdicts):
+def notice(db, scope, lang, verdicts, learned):
     """Keep an automatic decision visible once, only in its own project."""
     row = db.execute("""SELECT t.revision,t.verdict,v.task FROM pilot_trials t JOIN pilot_versions v
                   ON v.id=t.revision WHERE v.project=? AND v.state IN ('active','retired') AND t.announced=0
-                  AND t.verdict IN ('better','worse','no effect') ORDER BY t.revision LIMIT 1""", (scope,)).fetchone()
+                  AND (v.task GLOB 'learned-*')=? AND t.verdict IN ('better','worse','no effect')
+                  ORDER BY t.revision LIMIT 1""", (scope, learned)).fetchone()
     if row:
         db.execute("UPDATE pilot_trials SET announced=1 WHERE revision=?", (row[0],))
         label = TASK_KO.get(row[2], "학습한") + " 개인용 기능" if lang == "ko" else row[2] + " Skill"

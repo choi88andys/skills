@@ -33,13 +33,15 @@ def deliver(db, revision, sid):
     return db.execute("SELECT arm FROM pilot_samples WHERE revision=? AND session=?", (revision, sid)).fetchone()[0]
 
 
-def event(db, scope, sid, name, prompt):
+def event(db, scope, sid, name, prompt, learned=None):
     """Only the first matching answer and its next user reply can contribute a session outcome."""
     now = time.time()
     for row in db.execute("""SELECT s.*,v.plan,v.task FROM pilot_samples s JOIN pilot_versions v ON v.id=s.revision
                              JOIN pilot_trials t ON t.revision=v.id
                              WHERE s.session=? AND s.closed=0 AND v.project=? AND v.state='active'
                              AND t.verdict='running'""", (sid, scope)).fetchall():
+        if learned is not None and row["task"].startswith("learned-") != learned:
+            continue
         key = (row["revision"], sid)
         if row["completed"] is None:
             if name == "Stop":

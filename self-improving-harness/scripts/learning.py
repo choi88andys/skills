@@ -27,6 +27,10 @@ CREATE TABLE IF NOT EXISTS learning_cases(
   id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT, sid TEXT, created REAL, request TEXT,
   inputs TEXT, result TEXT, feedback TEXT, expected TEXT, tools TEXT, pieces TEXT,
   complete INTEGER DEFAULT 0, source TEXT, UNIQUE(project,source));
+CREATE TABLE IF NOT EXISTS learning_checkouts(case_id INTEGER PRIMARY KEY, checkout TEXT);
+CREATE TRIGGER IF NOT EXISTS forget_case_checkout AFTER DELETE ON learning_cases BEGIN
+ DELETE FROM learning_checkouts WHERE case_id=OLD.id;
+END;
 CREATE INDEX IF NOT EXISTS learning_age ON learning_cases(project,created);
 CREATE INDEX IF NOT EXISTS learning_latest ON learning_cases(project,sid,id);
 """
@@ -38,6 +42,7 @@ OPERATIONS = ["weekly", "validate", "start", "stop", "inspect", "import", "refer
 def command(sub, operations, modes, tools, adapters):
     p = sub.add_parser("learn", help="Opt in to local analysis of task examples")
     p.add_argument("operation", choices=[*OPERATIONS, *operations])
+    p.add_argument("--worktrees", action="store_true")
     p.add_argument("--owned", action="store_true")
     p.add_argument("--version", type=int)
     p.add_argument("--change", choices=("edit", "merge", "retire"))
@@ -104,7 +109,7 @@ def prune(db, scope):
 
 
 def add(db, scope, sid, request, inputs, result=None, feedback=None, expected=None):
-    """Store an immutable request and its pre-task inputs. Reimporting a case is idempotent."""
+    """Return the new case ID, or None for an identical import. Keep pre-task inputs immutable."""
     if not isinstance(inputs, dict) or not check(request).strip() or not isinstance(sid, str) or not sid:
         raise ValueError("Each example needs session, request and optional file inputs")
     files = {filename(k): check(v) for k, v in inputs.items()}
@@ -113,22 +118,30 @@ def add(db, scope, sid, request, inputs, result=None, feedback=None, expected=No
         if value is not None:
             check(value)
     fingerprint = digest([sid, request, files, result, feedback, expected]) if result is not None else None
-    db.execute("""INSERT OR IGNORE INTO learning_cases
+    inserted = db.execute("""INSERT OR IGNORE INTO learning_cases
         (project,sid,created,request,inputs,result,feedback,expected,tools,pieces,complete,source)
         VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""", (scope, digest(sid), time.time(), request, json.dumps(files),
         result, feedback, expected, "[]", "[]", int(result is not None), fingerprint))
+    return inserted.lastrowid if inserted.rowcount else None
 
 
-def observe(db, scope, event, pieces=()):
-    """Only enrolled projects retain text. An intervening rejected request ends attribution."""
+def observe(db, scope, event, pieces=(), checkout=None):
+    """Return true only after capturing this request. Named files belong to the active checkout."""
+    folder = Path(checkout or scope)
     cfg = config(db, scope)
     sid = event.get("session_id")
     if (not cfg or not cfg["capture"] or not sid or event.get("agent_id")
             or os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk")):
         return
     name = event.get("hook_event_name")
-    previous = db.execute("""SELECT * FROM learning_cases WHERE project=? AND sid=?
-                             ORDER BY id DESC LIMIT 1""", (scope, digest(sid))).fetchone()
+    # A session can switch checkouts. Keep its holdout identity but never attach a reply,
+    # file or tool outcome from one directory to a request captured in a different one.
+    previous = db.execute("""SELECT c.*,w.checkout FROM learning_cases c
+                             LEFT JOIN learning_checkouts w ON w.case_id=c.id
+                             WHERE c.project=? AND c.sid=? ORDER BY c.id DESC LIMIT 1""",
+                          (scope, digest(sid))).fetchone()
+    if previous and (previous["checkout"] or scope) != str(folder):
+        previous = None
     if name == "UserPromptSubmit":
         prune(db, scope)
         if REVIEW.match(event.get("prompt") or ""):
@@ -144,12 +157,14 @@ def observe(db, scope, event, pieces=()):
                 return
         if not prompt.strip() or metrics.APPROVAL.fullmatch(prompt.strip()):
             return
-        files = {filename(n): read_text(Path(scope) / n, MAX_CHARS) for n in json.loads(cfg["inputs"])}
-        add(db, scope, sid, prompt, files)
+        files = {filename(n): read_text(folder / n, MAX_CHARS) for n in json.loads(cfg["inputs"])}
+        case = add(db, scope, sid, prompt, files)
+        if str(folder) != scope:
+            db.execute("INSERT INTO learning_checkouts VALUES(?,?)", (case, str(folder)))
         prune(db, scope)
     elif previous and not previous["complete"] and previous["feedback"] is None:
         if name == "Stop":
-            result = (read_text(Path(scope) / filename(cfg["output"]), MAX_CHARS)
+            result = (read_text(folder / filename(cfg["output"]), MAX_CHARS)
                       if cfg["output"] else event.get("last_assistant_message") or "")
             if check(result).strip():
                 db.execute("UPDATE learning_cases SET result=?,complete=1 WHERE id=?", (result, previous["id"]))
@@ -160,10 +175,11 @@ def observe(db, scope, event, pieces=()):
                 if re.fullmatch(r"[\w.-]{1,100}", tool):
                     tools.append([tool, name == "PostToolUseFailure"])
                     db.execute("UPDATE learning_cases SET tools=? WHERE id=?", (json.dumps(tools), previous["id"]))
-    if pieces:
+    if pieces and (name == "UserPromptSubmit" or previous):
         db.execute("""UPDATE learning_cases SET pieces=? WHERE id=(SELECT max(id) FROM learning_cases
                     WHERE project=? AND sid=? AND complete=0 AND feedback IS NULL)""",
                    (json.dumps(sorted(set(pieces))), scope, digest(sid)))
+    return name == "UserPromptSubmit"
 
 
 def cases(db, scope):

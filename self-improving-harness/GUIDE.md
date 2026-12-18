@@ -88,6 +88,8 @@ Ask to shorten a personal reminder, consolidate repeated advice or retire a loca
 
 After a week of local task learning, a session can show a summary of the past seven days. Ask for the weekly report for group sizes, rework, changes and model costs. A small or incomplete sample cannot tell you how much time you saved.
 
+If you use Git worktrees, you can ask to share learning across this checkout and its current and future linked worktrees. Choose separately for pattern labels and actual examples. The choice stays on this computer. A separate clone stays independent. Sharing does not grant file writes.
+
 ## Pieces that help without code
 
 - **about-me**: asked once for the computer, not per folder. Claude asks a few short questions about your work (your role, whether you write code, the programs and units you use, what you can check yourself) and saves the answers in the instruction file every conversation reads. Change them any time by asking.
