@@ -14,6 +14,7 @@ from pathlib import Path
 import catalog
 import environment
 import history
+import learning
 import locks
 import personal
 import texts
@@ -355,6 +356,7 @@ def cli():
     choice.add_argument("piece", type=piece_id)
     choice.add_argument("decision", choices=("keep", "remove"))
     catalog.command(sub)
+    learning.command(sub)
     return p.parse_args()
 
 
@@ -404,6 +406,10 @@ def execute(args, db):
         return catalog.execute(db, args)
     elif args.action == "improve":
         return personal.execute(db, catalog.scope_for(db, args.project), args)
+    elif args.action == "learn":
+        if args.operation == "scores":
+            return learning.scores(db, catalog.project(args.project), catalog.ENTRIES)
+        return learning.execute(db, catalog.project(args.project), args)
     elif args.action == "history":
         return history_command(db, args)
     elif args.action == "environment":

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add per-piece outcome reports and separate opt-in storage of bounded local task examples with immutable references.
+
 ## 0.14.0 (2026-12-18)
 
 - Offer a personal Skill at session start in opted-in projects. Compare matching conversations, retire inconclusive or worse revisions, and support explicit keep, removal, consolidation and rollback. Report conflicts and overlapping catalog choices for review.
