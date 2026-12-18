@@ -188,21 +188,21 @@ def execute(db, scope, args):
     if args.operation == "activate":
         return {"activated": activate(db, scope, args.candidate)}
     if args.operation == "rollback":
-        row = db.execute("SELECT * FROM pilot_versions WHERE project=? AND id=? AND state!='active'",
+        row = db.execute("SELECT * FROM pilot_versions WHERE project=? AND task NOT GLOB 'learned-*' AND id=? AND state!='active'",
                          (scope, args.revision)).fetchone()
         if not row or not patterns.enabled(db, scope) or render(row["task"], json.loads(row["plan"])) != row["skill"]:
             raise ValueError("Select a valid previously approved revision in this project.")
         return {"activated": install(db, scope, row["task"], json.loads(row["plan"]), {"rollback": row["id"]})}
     if args.operation == "keep":
         changed = db.execute("""UPDATE pilot_trials SET verdict='keep',announced=1 WHERE revision=? AND
-                                revision IN (SELECT id FROM pilot_versions WHERE project=? AND state='active')""",
+                                revision IN (SELECT id FROM pilot_versions WHERE project=? AND task NOT GLOB 'learned-*' AND state='active')""",
                              (args.revision, scope))
         if not changed.rowcount:
             raise ValueError("Select an active trial in this project.")
         return {"kept": args.revision}
     if args.operation == "remove":
         changed = db.execute("""UPDATE pilot_versions SET state='removed'
-                                WHERE project=? AND id=? AND state='active'""", (scope, args.revision))
+                                WHERE project=? AND task NOT GLOB 'learned-*' AND id=? AND state='active'""", (scope, args.revision))
         if not changed.rowcount:
             raise ValueError("Select an active revision in this project.")
         return {"removed": args.revision}
@@ -210,7 +210,7 @@ def execute(db, scope, args):
         skill_trials.clear(db, scope)
         db.execute("DELETE FROM catalog_offers WHERE project=? AND piece GLOB 'pilot:*'", (scope,))
         db.execute("DELETE FROM pilot_proposals WHERE project=?", (scope,))
-        db.execute("DELETE FROM pilot_versions WHERE project=?", (scope,))
+        db.execute("DELETE FROM pilot_versions WHERE project=? AND task NOT GLOB 'learned-*'", (scope,))
     return patterns.execute(db, scope, args)
 
 
@@ -275,5 +275,5 @@ def notice(db, scope, lang, verdicts):
                   AND t.verdict IN ('better','worse','no effect') ORDER BY t.revision LIMIT 1""", (scope,)).fetchone()
     if row:
         db.execute("UPDATE pilot_trials SET announced=1 WHERE revision=?", (row[0],))
-        label = TASK_KO[row[2]] + " 개인용 기능" if lang == "ko" else row[2] + " Skill"
+        label = TASK_KO.get(row[2], "학습한") + " 개인용 기능" if lang == "ko" else row[2] + " Skill"
         return label + " - " + verdicts[lang][row[1]]

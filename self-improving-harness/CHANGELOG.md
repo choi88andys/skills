@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Offer reviewed candidates from opt-in background replay. Tie adoption to the tested version, track live effects and restore earlier revisions.
 - Replay whole tasks in isolated workers, repair on training examples and compare held-out results with frozen references or order-reversed judgment.
 
 - Discover recurring causes with an offline model and draft original instructions and Python transformations. Keep a session holdout and checkpoint discovery separately from generation.

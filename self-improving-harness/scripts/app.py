@@ -12,13 +12,12 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import catalog
-import author
+import adoption
 import environment
 import history
 import learning
 import locks
 import personal
-import replay
 import texts
 from metrics import METRICS, diagnose, instant
 from trials import (
@@ -358,7 +357,7 @@ def cli():
     choice.add_argument("piece", type=piece_id)
     choice.add_argument("decision", choices=("keep", "remove"))
     catalog.command(sub)
-    learning.command(sub)
+    learning.command(sub, adoption.OPERATIONS)
     return p.parse_args()
 
 
@@ -398,6 +397,8 @@ def execute(args, db):
         if args.event == "background":
             background(db)
             folder_day(db, catalog.scope_for(db, event.get("cwd") or Path.cwd()))
+            db.commit()
+            adoption.automatic(db, catalog.project(event.get("cwd") or Path.cwd()))
         elif args.event == "end":
             record_end(db, event)
         elif args.event == "permission":
@@ -409,13 +410,7 @@ def execute(args, db):
     elif args.action == "improve":
         return personal.execute(db, catalog.scope_for(db, args.project), args)
     elif args.action == "learn":
-        if args.operation == "replay":
-            return replay.run(db, catalog.project(args.project))
-        if args.operation == "design":
-            return author.design(db, catalog.project(args.project))
-        if args.operation == "scores":
-            return learning.scores(db, catalog.project(args.project), catalog.ENTRIES)
-        return learning.execute(db, catalog.project(args.project), args)
+        return adoption.execute(db, catalog.project(args.project), args, catalog.ENTRIES)
     elif args.action == "history":
         return history_command(db, args)
     elif args.action == "environment":

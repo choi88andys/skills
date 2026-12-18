@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import about
+import adoption
 import author
 import autonomy
 import basic_rules
@@ -514,7 +515,7 @@ BASIC = tuple(Entry(key, "check", "basic rules", "computed", key,
               for key, instruction in basic_rules.RULES.items())
 ENTRIES = {entry.id: entry for entry in (*PIECES, *BASIC)}
 
-SCHEMA = workflows.SCHEMA + history.SCHEMA + patterns.SCHEMA + personal.SCHEMA + learning.SCHEMA + author.SCHEMA + replay.SCHEMA + """
+SCHEMA = workflows.SCHEMA + history.SCHEMA + patterns.SCHEMA + personal.SCHEMA + learning.SCHEMA + author.SCHEMA + replay.SCHEMA + adoption.SCHEMA + """
 CREATE TABLE IF NOT EXISTS catalog_checks (
     project TEXT, piece TEXT, baseline INTEGER, latest INTEGER, PRIMARY KEY(project,piece));
 CREATE TABLE IF NOT EXISTS catalog_signals(project TEXT, signal TEXT, PRIMARY KEY(project,signal));
@@ -1015,7 +1016,7 @@ def evidence(db, scope, entry, lang, matches=None):
 
 
 def _offer(db, scope, session, lang, agent):
-    verdict = personal.notice(db, scope, lang, texts.VERDICTS)
+    verdict = personal.notice(db, scope, lang, texts.VERDICTS) or quietly(adoption.notice, db, scope, lang)
     if verdict:
         return verdict
     now = time.time()
@@ -1941,6 +1942,10 @@ def dispatch(db, event, skip=(), agent="claude"):
         # Folder-scoped protections may reach a parent. Trace consent never extends to a different root.
         if quietly(learning.config, db, scope) and quietly(project, event.get("cwd") or Path.cwd()) == scope:
             quietly(learning.observe, db, scope, event, observed)
+            if name == "UserPromptSubmit":
+                output = quietly(adoption.hook, db, scope, sid, event.get("prompt") or "")
+                if output:
+                    hints.append(output)
     if name == "Stop" and "wait-alerts" not in skip and on_anywhere(db, "wait-alerts"):
         # Reached only when no piece kept the turn going: Claude is waiting for the person now.
         quietly(alert, db, "paused" if event.get("background_tasks") else "finished", agent)

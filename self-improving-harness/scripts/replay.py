@@ -30,13 +30,16 @@ ADAPTER = "\n\ndef solve(request, inputs):\n    return transform(next(iter(input
 METRICS = ("elapsed_ms", "tokens", "api_cost_usd")
 
 
-def dataset(db, scope, baseline=None):
+def dataset(db, scope, baseline=None, cutoff=None):
     """Bind proposals to the consent epoch, examples, current baseline and evaluator version."""
     cfg = learning.config(db, scope)
     if not cfg:
         raise ValueError("Learning is off")
     evaluator = [Path(p).read_text(encoding="utf-8") for p in (__file__, isolated.__file__, author.__file__)]
-    return learning.digest([cfg["epoch"], learning.cases(db, scope), evaluator, baseline, local_model.engine()])
+    versions = list(map(tuple, db.execute("""SELECT id,state FROM pilot_versions WHERE project=?
+                                  AND task GLOB 'learned-*' ORDER BY id""", (scope,))))
+    corpus = [c for c in learning.cases(db, scope) if cutoff is None or c["id"] <= cutoff]
+    return learning.digest([cfg["epoch"], corpus, evaluator, versions, baseline, local_model.engine()])
 
 
 def execute_task(session, case, spec):
@@ -154,12 +157,13 @@ def verdict(rows):
     return dict(result, eligible=eligible, tasks=len(rows), rows=rows)
 
 
-def run(db, scope, baseline=None):
+def run(db, scope, baseline=None, session=None):
     """Run both arms in fresh contexts. Never dispatch an original tool call or send."""
-    session = local_model.Session(db, scope)
+    session = session or local_model.Session(db, scope)
     key = dataset(db, scope, baseline)
     draft = author.design(db, scope, session)
-    train, reserved = author.split(learning.cases(db, scope))
+    corpus = learning.cases(db, scope)
+    train, reserved = author.split(corpus)
     seen_inputs = {learning.digest([c["request"], c["inputs"]]) for c in train}
     train = [c for c in train if c["id"] in draft["cases"]]
     held = [c for c in reserved if author.route(draft["terms"], c["request"])
@@ -167,7 +171,8 @@ def run(db, scope, baseline=None):
     if not held:
         raise ValueError("Need an independent matching session before replay")
     selected = train[:author.MIN_TRAIN] + held[-MAX_TEST:]
-    spec = checkpoint(session, key, "fit", lambda: fit(session, draft, train, key))
+    spec = dict(checkpoint(session, key, "fit", lambda: fit(session, draft, train, key)),
+                cutoff=max(c["id"] for c in corpus))
     rows = []
     for case in selected:
         session.current()

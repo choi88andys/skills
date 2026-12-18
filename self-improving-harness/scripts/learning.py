@@ -19,6 +19,7 @@ MAX_TOOLS = 32
 SECRET = re.compile(r"-----BEGIN [^-]*PRIVATE KEY|(?:api[_-]?key|password|secret|authorization|token)"
                     r"\s*['\"]?\s*[:=]\s*\S+|\b(?:sk-|ghp_|github_pat_|xox[baprs]-|bearer )[\w.-]{8,}", re.I)
 REFERENCE = re.compile(r"^(?:정답|기대 결과|expected output)\s*[:=]\s*(.+)$", re.I | re.S)
+REVIEW = re.compile(r"^\s*(?:/self-improving-harness:review|새\s*skill\s*검토|review the new skill)", re.I)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS learning_projects(
   project TEXT PRIMARY KEY, epoch TEXT NOT NULL, started REAL, capture INTEGER, inputs TEXT, output TEXT);
@@ -34,9 +35,12 @@ EXTENSIONS = {".txt", ".csv", ".tsv", ".json", ".md", ".py", ".js", ".ts", ".sql
 OPERATIONS = ["start", "stop", "inspect", "import", "reference", "scores", "design", "replay"]
 
 
-def command(sub):
+def command(sub, operations):
     p = sub.add_parser("learn", help="Opt in to local analysis of task examples")
-    p.add_argument("operation", choices=OPERATIONS)
+    p.add_argument("operation", choices=[*OPERATIONS, *operations])
+    p.add_argument("--auto", action="store_true")
+    p.add_argument("--candidate")
+    p.add_argument("--revision", type=int)
     p.add_argument("--project", required=True)
     p.add_argument("--consent", action="store_true")
     p.add_argument("--capture", action="store_true")
@@ -117,6 +121,8 @@ def observe(db, scope, event, pieces=()):
                              ORDER BY id DESC LIMIT 1""", (scope, digest(sid))).fetchone()
     if name == "UserPromptSubmit":
         prune(db, scope)
+        if REVIEW.match(event.get("prompt") or ""):
+            return
         if previous and previous["feedback"] is None:
             db.execute("UPDATE learning_cases SET feedback='' WHERE id=?", (previous["id"],))
         prompt = check(event.get("prompt") or "")
