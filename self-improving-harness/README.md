@@ -144,6 +144,18 @@ Only bounded, regular UTF-8 comma-separated files are supported. The adapter sen
 
 For repeatable verification, run `HARNESS_DOCKER_TEST=1 HARNESS_CLIENT_TEST=1 python3 -B -m unittest discover -s tests -p test_native.py -v` with both CLIs installed. The client check initializes Claude Code and renders Codex prompt input with disposable homes. It checks discovery on fresh starts before and after uninstall. The Docker check uses synthetic model responses, real replay, a real CLI write and undo. Neither measures agent compliance or time saved.
 
+## Task fixtures
+
+Run `learn validate --project DIR --revision N --case ID --adapter KIND --consent` for an approved matching Skill and a single-input case with an independent reference. This invokes the existing isolated task worker. Use nonsensitive test data only. No credentials, remote destinations or project commands are needed. Outcomes include the environment, result and elapsed time. Missing dependencies or a failed worker cannot pass.
+
+- `document` checks an exact UTF-8 result on a temporary copy and verifies the original.
+- `code` stages the original in a temporary Git orphan worktree and checks the changed Python file with Git and Docker compilation. It never runs the candidate or the repository build.
+- `browser` renders escaped text into a fixed offline page in a fresh headless Chrome profile with a mock keychain and checks its DOM.
+- `api` compares a mock JSON response with status and body. No service is contacted.
+- `ios` checks an escaped XML round trip on a booted simulator with `--device UUID`. `android` checks the payload digest on a running local emulator with `--device emulator-PORT`. Neither touches an app screen. These checks do not establish real device or production behavior.
+
+For the integration tests set HARNESS_BROWSER_TEST and HARNESS_DOCKER_TEST to 1. HARNESS_SIM_TEST and HARNESS_EMU_TEST select already running virtual devices by ID.
+
 ## Personal Skill pilot
 
 Start in one project with `python3 -B scripts/app.py improve start --project DIR --consent`. Inspect with `improve inspect --project DIR`. Stop and clear the project's pilot observations with `improve stop --project DIR --consent`. These commands run from the plugin directory.
