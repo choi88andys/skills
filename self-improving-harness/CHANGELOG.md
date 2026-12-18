@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.0 (2026-12-18)
+
+- Compare, review and restore personal advisory rules, text Skills and literal reminder hooks. Block stale, managed and protective files.
+
 ## 0.18.0 (2026-12-18)
 
 - Validate learned artifacts on temporary copies, disposable Git worktrees, isolated browser profiles, explicit simulators and emulators or mock JSON responses.

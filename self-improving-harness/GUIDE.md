@@ -84,6 +84,8 @@ For CSV cleanup, ask to try the approved deduplication Skill on a copy. Choose a
 
 Ask to test a learned version on one example with a known answer. Choose the environment before the run. A simulated response or a device data check cannot establish that a live service or app works.
 
+Ask to shorten a personal reminder, consolidate repeated advice or retire a local Skill. Confirm that you own it and review the exact change and test results. You can restore the original unless the file has since changed.
+
 ## Pieces that help without code
 
 - **about-me**: asked once for the computer, not per folder. Claude asks a few short questions about your work (your role, whether you write code, the programs and units you use, what you can check yourself) and saves the answers in the instruction file every conversation reads. Change them any time by asking.

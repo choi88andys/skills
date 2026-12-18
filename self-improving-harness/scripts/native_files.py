@@ -61,13 +61,14 @@ def absent(fd, name):
     raise FileExistsError("Destination already exists: " + name)
 
 
-def publish(fd, name, text):
+def publish(fd, name, text, mode=0o600):
     """An exclusive hard link publishes complete bytes or loses to another creator."""
     tmp = ".sih-" + secrets.token_hex(16)
     handle = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=fd)
     try:
         with os.fdopen(handle, "wb") as stream:
             data = text.encode("utf-8")
+            os.fchmod(handle, mode)
             stream.write(data)
             stream.flush()
             os.fsync(handle)
