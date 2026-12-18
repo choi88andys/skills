@@ -14,6 +14,7 @@ from pathlib import Path
 import catalog
 import adoption
 import execution
+import fixtures
 import native
 import environment
 import history
@@ -359,7 +360,8 @@ def cli():
     choice.add_argument("piece", type=piece_id)
     choice.add_argument("decision", choices=("keep", "remove"))
     catalog.command(sub)
-    learning.command(sub, (*adoption.OPERATIONS, *execution.OPERATIONS, *native.OPERATIONS), execution.MODES, execution.TOOLS)
+    learning.command(sub, (*adoption.OPERATIONS, *execution.OPERATIONS, *native.OPERATIONS), execution.MODES,
+                     execution.TOOLS, fixtures.CHECKS)
     return p.parse_args()
 
 
