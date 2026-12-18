@@ -65,21 +65,24 @@ def observe(db, scope, sid, prompt, answered):
         return
     previous = current_task(db, scope, sid)
     task = task_for(prompt)
+    preference_task = task
     now = time.time()
     db.execute("DELETE FROM pilot_cases WHERE project=? AND instant<?", (scope, now - WINDOW))
     db.execute("DELETE FROM pilot_turns WHERE project=? AND instant<?", (scope, now - WINDOW))
     if previous and answered and not metrics.NEW_TOPIC.search(prompt) and task in (previous, None):
         if habits.is_correction(prompt):
             record(db, scope, sid, previous, "correction")
+            if not any(re.search(pattern, prompt, re.I) for pattern in TASKS.values()):
+                preference_task = previous
         if metrics.RECURRENCE.search(prompt):
             record(db, scope, sid, previous, "recurrence")
         if metrics.is_reask(prompt):
             record(db, scope, sid, previous, "clarity")
     db.execute("INSERT OR REPLACE INTO pilot_turns VALUES(?,?,?,?)", (scope, sid, task, now))
-    if task in FORMATS:
+    if preference_task in FORMATS:
         for key, value in habits.preferences(prompt).items():
             if key != "digits" or value in DIGITS:
-                record(db, scope, sid, task, key, value)
+                record(db, scope, sid, preference_task, key, value)
 
 
 def failed_tool(db, scope, sid):

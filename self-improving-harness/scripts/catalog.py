@@ -27,6 +27,7 @@ import personal
 import protection
 import provided
 import sheets
+import skill_trials
 import subagents
 import texts
 import tips
@@ -1011,6 +1012,9 @@ def evidence(db, scope, entry, lang, matches=None):
 
 
 def _offer(db, scope, session, lang, agent):
+    verdict = personal.notice(db, scope, lang, texts.VERDICTS)
+    if verdict:
+        return verdict
     now = time.time()
     count, = db.execute("SELECT count(DISTINCT instant) FROM catalog_offer_log WHERE instant>?",
                         (now - 7 * DAY,)).fetchone()
@@ -1018,6 +1022,10 @@ def _offer(db, scope, session, lang, agent):
         return None
     matches = signals(db, scope)
     candidates = eligible(db, scope, matches, agent)
+    if not candidates or candidates[0].id not in SETUP:
+        proposal = quietly(personal.offer, db, scope, session, lang, now)
+        if proposal:
+            return proposal
     if not candidates:
         return None
     db.execute("DELETE FROM catalog_offer_log WHERE instant<?", (now - 30 * DAY,))
@@ -1056,13 +1064,29 @@ def answer(db, scope, session, prompt):
     bare "no" or a prompt about something else offers it again after a wait that grows with each
     decline (LATER). Only that first prompt counts, so a later "yes" to something else cannot turn
     anything on."""
-    rows = db.execute("SELECT piece FROM catalog_offers WHERE project=? AND session=?", (scope, session)).fetchall()
+    rows = db.execute("SELECT piece,offered FROM catalog_offers WHERE project=? AND session=?", (scope, session)).fetchall()
     if not rows:
         return
     db.execute("UPDATE catalog_offers SET session=NULL WHERE project=? AND session=?", (scope, session))
     lang = texts.language(db)
     pieces = [r["piece"] for r in rows]
     kind = texts.reply_kind(prompt)
+    if any(p.startswith(personal.OFFER) for p in pieces):
+        if len(pieces) != 1:
+            return None  # No single proposal can own this reply.
+        piece = pieces[0]
+        if kind == "yes":
+            message = personal.accept(db, scope, piece, rows[0]["offered"], LATER[0], lang)
+            return _acknowledged(message, message)
+        if kind == "never":
+            db.execute("INSERT OR REPLACE INTO catalog_asks(project,piece,never) VALUES(?,?,1)", (scope, piece))
+            message = "이 제안은 다시 하지 않을게요." if lang == "ko" else "This Skill will not be offered again."
+        else:
+            put_off(db, scope, piece)
+            if kind not in ("later", "no"):
+                return None
+            message = "나중에 다시 물어볼게요." if lang == "ko" else "This Skill will be offered later."
+        return _acknowledged(message, message)
     if kind == "yes":
         if pieces == ["test-outcomes"]:
             return {"systemMessage": texts.choose_test(lang)}
@@ -1727,6 +1751,8 @@ def dispatch(db, event, skip=(), agent="claude"):
     if quick:
         db.execute("PRAGMA busy_timeout = 200")
     try:
+        if name in ("UserPromptSubmit", "Stop", "PostToolUseFailure"):
+            quietly(skill_trials.event, db, scope, sid, name, event.get("prompt") or "")
         quietly(operational_signals, db, scope, event)
         if name == "UserPromptSubmit" or (name == "PostToolUse" and tool in protection.EDIT_TOOLS):
             quietly(count_turn_edits, db, scope, sid, event)
@@ -1775,7 +1801,7 @@ def dispatch(db, event, skip=(), agent="claude"):
         outbound.remember(db, scope, sid, event)
         db.commit()
     if name == "UserPromptSubmit":
-        advice = quietly(personal.hint, db, scope, event.get("prompt") or "")
+        advice = quietly(personal.hint, db, scope, event.get("prompt") or "", sid)
         if advice:
             hints.append(advice)
     for piece in active:

@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.14.0 (2026-12-18)
+
+- Offer a personal Skill at session start in opted-in projects. Compare matching conversations, retire inconclusive or worse revisions, and support explicit keep, removal, consolidation and rollback. Report conflicts and overlapping catalog choices for review.
 
 - Generate a project Skill from recurring needs, compare its coverage against the current version on held-out observations, and require approval of the exact candidate.
 - Add opt-in project diagnostics for repeated feedback, tool failures and format preferences in separate conversations.

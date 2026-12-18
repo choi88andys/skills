@@ -324,7 +324,8 @@ def cli():
     sub.add_parser("restore").add_argument("piece", type=piece_id)
     sub.add_parser("card")
     pilot = sub.add_parser("improve", help="Inspect or opt into local project feedback analysis")
-    pilot.add_argument("operation", choices=("inspect", "start", "stop", "preview", "activate", "remove"))
+    pilot.add_argument("operation", choices=("inspect", "start", "stop", "preview", "activate", "remove",
+                                             "keep", "rollback"))
     pilot.add_argument("--candidate")
     pilot.add_argument("--revision", type=int)
     pilot.add_argument("--project", default=".")

@@ -7,8 +7,10 @@ from collections import defaultdict
 
 import habits
 import patterns
+import skill_trials
 
-SCHEMA = """
+SCHEMA = skill_trials.SCHEMA + """
+CREATE TABLE IF NOT EXISTS pilot_proposals (project TEXT, piece TEXT, token TEXT, PRIMARY KEY(project,piece));
 CREATE TABLE IF NOT EXISTS pilot_versions (
     id INTEGER PRIMARY KEY AUTOINCREMENT, project TEXT, task TEXT, plan TEXT, skill TEXT,
     evidence TEXT, created REAL, state TEXT);
@@ -127,15 +129,22 @@ def activate(db, scope, token):
     item = next((c for c in candidates(db, scope) if c["id"] == token), None)
     if not item:
         raise ValueError("Candidate is no longer available. Preview the current proposal.")
-    if item["parent"]:
-        db.execute("UPDATE pilot_versions SET state='superseded' WHERE id=?", (item["parent"],))
-    return db.execute("""INSERT INTO pilot_versions(project,task,plan,skill,evidence,created,state)
-                         VALUES(?,?,?,?,?,?,'active')""",
-                      (scope, item["task"], json.dumps(item["plan"]), item["skill"],
-                       json.dumps(item["evidence"]), time.time())).lastrowid
+    return install(db, scope, item["task"], item["plan"], item["evidence"])
 
 
-def hint(db, scope, prompt):
+def install(db, scope, task, plan, evidence):
+    """Preserve the replaced Skill and its results. Each new revision starts its own trial."""
+    skill = render(task, plan)
+    db.execute("UPDATE pilot_versions SET state='superseded' WHERE project=? AND task=? AND state='active'",
+               (scope, task))
+    revision = db.execute("""INSERT INTO pilot_versions(project,task,plan,skill,evidence,created,state)
+                             VALUES(?,?,?,?,?,?,'active')""",
+                          (scope, task, json.dumps(plan), skill, json.dumps(evidence), time.time())).lastrowid
+    db.execute("INSERT INTO pilot_trials(revision) VALUES(?)", (revision,))
+    return revision
+
+
+def hint(db, scope, prompt, sid=None):
     """Deliver only the approved revision for an unambiguous matching request."""
     if not patterns.enabled(db, scope):
         return
@@ -143,8 +152,17 @@ def hint(db, scope, prompt):
     row = active(db, scope, task) if task else None
     if row:
         plan = json.loads(row["plan"])
-        if applicable(task, plan, prompt) and render(task, plan) == row["skill"]:
+        if (applicable(task, plan, prompt) and render(task, plan) == row["skill"]
+                and skill_trials.deliver(db, row["id"], sid)):
             return row["skill"]
+
+
+def overlaps(db, scope):
+    """Flag overlapping catalog advice for review. Never change catalog choices."""
+    chosen = {row[0] for row in db.execute("""SELECT c.piece FROM catalog_choices c
+                LEFT JOIN trials t ON t.piece=c.trial WHERE c.project=? AND c.enabled=1 AND
+                (t.choice='keep' OR t.state IS NULL OR t.state IN ('running','better'))""", (scope,))}
+    return {signal: entry for signal, entry in patterns.REMEDIES.items() if entry in chosen}
 
 
 def execute(db, scope, args):
@@ -153,13 +171,35 @@ def execute(db, scope, args):
         return candidates(db, scope)
     if args.operation == "inspect":
         result = patterns.execute(db, scope, args)
-        result["skills"] = [dict(row) for row in db.execute(
-            "SELECT id,task,state,skill,created FROM pilot_versions WHERE project=? ORDER BY id DESC", (scope,))]
+        result["skills"] = skill_trials.report(db, scope)
+        covered = overlaps(db, scope)
+        for item in result["skills"]:
+            if item["state"] == "active":
+                item["review_overlap"] = {k: covered[k] for k in item["plan"] if k in covered}
+                item["review_conflicts"] = [k for k, value in item["plan"].items() if db.execute(
+                    """SELECT 1 FROM pilot_cases WHERE project=? AND task=? AND signal=? AND value!=?
+                       AND instant>=? LIMIT 1""", (scope, item["task"], k, value, time.time() - patterns.WINDOW)
+                ).fetchone()]
         return result
     if not args.consent:
         raise ValueError("Changing the personal Skill pilot requires --consent")
+    if not db.in_transaction:
+        db.execute("BEGIN IMMEDIATE")
     if args.operation == "activate":
         return {"activated": activate(db, scope, args.candidate)}
+    if args.operation == "rollback":
+        row = db.execute("SELECT * FROM pilot_versions WHERE project=? AND id=? AND state!='active'",
+                         (scope, args.revision)).fetchone()
+        if not row or not patterns.enabled(db, scope) or render(row["task"], json.loads(row["plan"])) != row["skill"]:
+            raise ValueError("Select a valid previously approved revision in this project.")
+        return {"activated": install(db, scope, row["task"], json.loads(row["plan"]), {"rollback": row["id"]})}
+    if args.operation == "keep":
+        changed = db.execute("""UPDATE pilot_trials SET verdict='keep',announced=1 WHERE revision=? AND
+                                revision IN (SELECT id FROM pilot_versions WHERE project=? AND state='active')""",
+                             (args.revision, scope))
+        if not changed.rowcount:
+            raise ValueError("Select an active trial in this project.")
+        return {"kept": args.revision}
     if args.operation == "remove":
         changed = db.execute("""UPDATE pilot_versions SET state='removed'
                                 WHERE project=? AND id=? AND state='active'""", (scope, args.revision))
@@ -167,5 +207,73 @@ def execute(db, scope, args):
             raise ValueError("Select an active revision in this project.")
         return {"removed": args.revision}
     if args.operation == "stop":
+        skill_trials.clear(db, scope)
+        db.execute("DELETE FROM catalog_offers WHERE project=? AND piece GLOB 'pilot:*'", (scope,))
+        db.execute("DELETE FROM pilot_proposals WHERE project=?", (scope,))
         db.execute("DELETE FROM pilot_versions WHERE project=?", (scope,))
     return patterns.execute(db, scope, args)
+
+
+OFFER = "pilot:"
+TASK_KO = {"quote": "견적서", "invoice": "청구서", "settlement": "정산", "report": "보고서",
+           "spreadsheet": "스프레드시트", "debug": "오류 조사", "test": "테스트", "commit": "커밋", "draft": "초안"}
+STEP_KO = {"clarity": "쉬운 말로 결론부터 설명", "correction": "요청과 결과 대조",
+           "recurrence": "수정 전후 같은 증상 확인", "tool-failure": "도구와 입력값 먼저 확인",
+           "vat": "부가세 {}", "digits": "소수점 {}자리 표시", "date": "날짜 형식 {}"}
+
+
+def offer(db, scope, session, lang, now):
+    """Offer one exact revision. Share catalog cooldowns and do not re-offer a retired Skill."""
+    for item in candidates(db, scope):
+        if overlaps(db, scope).keys() & item["plan"].keys():
+            continue
+        task = item["task"]
+        piece = OFFER + task
+        if db.execute("""SELECT 1 FROM catalog_asks WHERE project=? AND piece=? AND (never=1 OR until>?)
+                         UNION ALL SELECT 1 FROM catalog_offers WHERE project=? AND piece=? AND session IS NOT NULL
+                         UNION ALL SELECT 1 FROM pilot_versions WHERE project=? AND skill=?""",
+                      (scope, piece, now, scope, piece, scope, item["skill"])).fetchone():
+            continue
+        db.execute("INSERT OR REPLACE INTO pilot_proposals VALUES(?,?,?)", (scope, piece, item["id"]))
+        db.execute("INSERT OR REPLACE INTO catalog_offers VALUES(?,?,?,?)", (scope, piece, now, session))
+        db.execute("INSERT INTO catalog_offer_log VALUES(?)", (now,))
+        plan = item["plan"]
+        # The smallest count bounds the evidence for every proposed addition.
+        n = min(item["evidence"]["sessions"].values())
+        if lang == "ko":
+            details = ", ".join(STEP_KO[k].format(v.upper()) for k, v in sorted(plan.items()))
+            change = "바꿔" if item["parent"] else "새로 만들어"
+            return (f"이 폴더에서 {TASK_KO[task]} 작업을 도울 기능을 {change} 볼까요? {details}. "
+                    f"이런 요청이나 문제가 대화 {n}개 이상에서 반복됐어요. "
+                    "대화 다섯 번 중 한 번은 꺼 두고 비교해요. 4주 안에 개선이 뚜렷하지 않으면 꺼요. "
+                    "네, 나중에, 다시 묻지 마세요 중 하나로 답해 주세요.")
+        details = " ".join(FIELDS[k][v] for k, v in sorted(plan.items()))
+        change = "Replace the current" if item["parent"] else "Try a new"
+        return (f"{change} {task} Skill in this project? {details} Each new step has evidence from at least "
+                f"{n} conversations. We skip about one in five sessions and retire it after four weeks "
+                "without a clear improvement. Reply yes, later or never.")
+
+
+def accept(db, scope, piece, offered, ttl, lang):
+    """A delayed or superseded approval cannot enable another revision."""
+    row = db.execute("SELECT token FROM pilot_proposals WHERE project=? AND piece=?", (scope, piece)).fetchone()
+    if row and offered >= time.time() - ttl:
+        try:
+            activate(db, scope, row[0])
+        except ValueError:
+            pass
+        else:
+            return "개인용 기능을 켰어요." if lang == "ko" else "Personal Skill trial started."
+    return ("제안이 만료되었거나 바뀌어서 적용하지 않았어요." if lang == "ko"
+            else "The proposal expired or changed. Nothing was enabled.")
+
+
+def notice(db, scope, lang, verdicts):
+    """Keep an automatic decision visible once, only in its own project."""
+    row = db.execute("""SELECT t.revision,t.verdict,v.task FROM pilot_trials t JOIN pilot_versions v
+                  ON v.id=t.revision WHERE v.project=? AND v.state IN ('active','retired') AND t.announced=0
+                  AND t.verdict IN ('better','worse','no effect') ORDER BY t.revision LIMIT 1""", (scope,)).fetchone()
+    if row:
+        db.execute("UPDATE pilot_trials SET announced=1 WHERE revision=?", (row[0],))
+        label = TASK_KO[row[2]] + " 개인용 기능" if lang == "ko" else row[2] + " Skill"
+        return label + " - " + verdicts[lang][row[1]]
