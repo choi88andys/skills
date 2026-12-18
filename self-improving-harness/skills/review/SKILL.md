@@ -81,3 +81,7 @@ Use `learn inspect` to select a matching referenced case. Explain what is tested
 ## Change advisory components
 
 Start with learn audit. Require explicit personal ownership, agreement to local revision history, and consent to compare against references. Use learn revise as documented in README.md. Never claim --owned on a generated, team, vendor or protected file. Show the exact diff, scope, source, measured regressions, cost and restoration path. Compare literal reminder text only. Apply with learn accept-change on explicit approval of that version and token. Use learn changes and learn restore-change on a recovery request. Explain retained backups before stopping learning.
+
+## Weekly impact
+
+For the weekly report run learn weekly --project DIR. Distinguish the rolling window and the last notification. Give both denominators, per-revision differences, regressions, missing observations and model usage including authoring. Do not add overlapping costs, call a simulated result a live outcome, or convert latency into personal time saved.

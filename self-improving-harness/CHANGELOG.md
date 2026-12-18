@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.0 (2026-12-18)
+
+- Show one local weekly impact summary per enrolled project across both clients. Include trial group sizes, observed regressions, comparison costs and missing evidence.
+
 ## 0.19.0 (2026-12-18)
 
 - Compare, review and restore personal advisory rules, text Skills and literal reminder hooks. Block stale, managed and protective files.

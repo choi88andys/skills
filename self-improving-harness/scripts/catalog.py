@@ -14,6 +14,7 @@ from pathlib import Path
 
 import about
 import adoption
+import weekly
 import author
 import autonomy
 import basic_rules
@@ -822,6 +823,7 @@ def offer(db, scope, session, agent="claude"):
         db.execute("INSERT INTO metadata VALUES('welcomed', ?)", (time.time(),))
         greeting = texts.welcome(lang, agent)
     text = "\n\n".join(filter(None, (greeting, folder_line(db, scope, lang, agent), pdf_line(db, scope, lang),
+                                      quietly(weekly.notice, db, scope, lang),
                                       _offer(db, scope, session, lang, agent))))
     return {"systemMessage": text} if text else None
 
