@@ -124,6 +124,12 @@ Add `--auto` to the agreed `learn start` command for background discovery and re
 
 With capture enabled, matching requests trigger the approved version on the agreed inputs. Only a bounded output reaches the agent, as untrusted data. Without capture, invoke it on demand with `learn apply --file FILE --project DIR` and a JSON object containing `request` and optional `inputs`. Direct runs do not enroll a session. Matching live sessions follow the same holdout and retirement rules as the personal pilot. Use `learn keep`, `learn remove` or `learn rollback` with `--project DIR --revision NUMBER --consent`. Stopping full-task learning also clears these versions, their reports, drafts and stored examples. The two opt-ins and their histories are separate.
 
+## Execution preferences
+
+Use `learn capabilities --project DIR` to check command availability and count visible Skills and hook registrations. Add `--include-user` to scan user settings. An agent can report exposed tool categories with repeated `--exposed`. Historical use, files on disk and executable names cannot establish current access. No connected accounts or devices are queried.
+
+`learn policy --project DIR` shows the default. In an enrolled project add `--mode sandbox|manual|automatic --consent` to change it. Add `--revision NUMBER` for a learned version override, or use `--mode inherit` to return to the default. Existing approvals start in sandbox. Manual requires consent per operation, automatic requires a separate resource grant. Preferences alone never authorize writes. `learn revoke --project DIR --consent` resets the project and all overrides to sandbox. Add a revision to revoke only that version. Changing a setting invalidates prior approvals for that scope. `learn start --auto` only schedules analysis and replay.
+
 ## Personal Skill pilot
 
 Start in one project with `python3 -B scripts/app.py improve start --project DIR --consent`. Inspect with `improve inspect --project DIR`. Stop and clear the project's pilot observations with `improve stop --project DIR --consent`. These commands run from the plugin directory.

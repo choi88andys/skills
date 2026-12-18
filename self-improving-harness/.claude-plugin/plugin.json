@@ -1,6 +1,6 @@
 {
   "name": "self-improving-harness",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "description": "Protect project work, measure agent feedback, audit existing harnesses and learn reusable Skills from approved local examples in Claude Code and Codex.",
   "keywords": [
     "hooks",

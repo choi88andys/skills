@@ -35,9 +35,11 @@ EXTENSIONS = {".txt", ".csv", ".tsv", ".json", ".md", ".py", ".js", ".ts", ".sql
 OPERATIONS = ["start", "stop", "inspect", "import", "reference", "scores", "design", "replay", "audit", "ablate"]
 
 
-def command(sub, operations):
+def command(sub, operations, modes, tools):
     p = sub.add_parser("learn", help="Opt in to local analysis of task examples")
     p.add_argument("operation", choices=[*OPERATIONS, *operations])
+    p.add_argument("--exposed", action="append", choices=tuple(tools), default=[])
+    p.add_argument("--mode", choices=[*modes, "inherit"])
     p.add_argument("--auto", action="store_true")
     p.add_argument("--include-user", action="store_true")
     p.add_argument("--measure", action="store_true")

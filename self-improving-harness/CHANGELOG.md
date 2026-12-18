@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.0 (2026-12-18)
+
+- Report project capabilities separately from access. Save revocable project and revision preferences. Existing approvals stay sandboxed.
+
 ## 0.15.0 (2026-12-18)
 
 - Inventory existing rules, Skills and hook registrations. Compare instruction removal on independently referenced tasks and leave live files alone.
