@@ -4,6 +4,7 @@ import time
 
 import author
 import execution
+import native
 import harness_audit
 import learning
 import local_model
@@ -13,7 +14,7 @@ import skill_trials
 from environment import data_dir
 from runner import DAY
 
-SCHEMA = execution.SCHEMA + """
+SCHEMA = native.SCHEMA + execution.SCHEMA + """
 CREATE TABLE IF NOT EXISTS learning_jobs (
  project TEXT PRIMARY KEY, last_try REAL, last_status TEXT, notified TEXT);
 """
@@ -172,6 +173,8 @@ def clear(db, scope):
 def execute(db, scope, args, entries):
     """Route all full-text operations separately from the older label-only pilot."""
     op = args.operation
+    if op in native.OPERATIONS:
+        return native.execute(db, scope, args, unpack)
     if op in execution.OPERATIONS:
         return execution.execute(db, scope, args)
     if op == "audit":
