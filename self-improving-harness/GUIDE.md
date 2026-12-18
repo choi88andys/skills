@@ -64,6 +64,12 @@ Setup can suggest a protection before anything goes wrong. An ordinary command d
 
 A choice belongs to one project folder on this computer, except about-me, work-folder, wait-alerts and autonomy, which are asked once for the computer.
 
+## Try a personal Skill
+
+Ask “Find recurring problems in this folder and suggest a personal Skill.” If you agree, this computer stores local task labels, conversation IDs, timestamps, normalized preferences and feedback types. The pilot keeps no copies of your messages or files. A repeated preference, such as the same date format on reports, can prompt an offer at the next session start. Say yes to try it in that folder. A specific instruction for today's report takes priority.
+
+The plugin skips the Skill in about one in five matching conversations to compare rework and tool failures. It turns the Skill off if results worsen or remain inconclusive after four weeks. Ask to keep a version, check for overlaps, restore an earlier version, or turn one Skill off. Stopping the pilot removes all personal Skills and their evidence in that project.
+
 ## Pieces that help without code
 
 - **about-me**: asked once for the computer, not per folder. Claude asks a few short questions about your work (your role, whether you write code, the programs and units you use, what you can check yourself) and saves the answers in the instruction file every conversation reads. Change them any time by asking.

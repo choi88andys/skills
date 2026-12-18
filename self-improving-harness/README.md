@@ -104,6 +104,12 @@ Use `improve preview --project DIR` to inspect a proposed Skill. The generator c
 
 After reviewing the exact text, use `improve activate --candidate ID --project DIR --consent`. Each revision lives in the private SQLite registry. The plugin supplies the reviewed Markdown to Claude Code and Codex on matching prompts. It cannot install executable hooks, modify the evaluator or change project files. An explicit override in a request suppresses the Skill. Use `improve inspect --project DIR` to see revision IDs and `improve remove --revision NUMBER --project DIR --consent` to turn one off. Stopping observation clears the project's personal Skills too.
 
+A session-start offer follows the catalog's weekly limit and retry schedule. The first reply in that session can accept that exact proposal. New evidence can produce a replacement that combines steps into a single revision per task. Previous versions remain available. Inspection flags conflicting preferences and possible overlap with enabled catalog pieces for review. No catalog protection is changed.
+
+For each revision, about a fifth of eligible sessions receive no personal Skill. The first matching turn needs a Stop event. Within the next day the first follow-up can show a correction, recurring symptom, re-explanation request or another instruction about the same formatting field. A reported tool failure during the turn counts too. Only sessions with a full feedback window enter the comparison. These signals can miss mistakes or include unrelated work. See `scripts/skill_trials.py` and `scripts/trials.py` for the daily decision. A worse or inconclusive revision stops automatically. The next session in that project reports the decision. Version history and trial assignments remain local until the pilot is stopped.
+
+Use `improve keep --revision NUMBER --project DIR --consent` to keep an active version without further holdouts. Use `improve rollback --revision NUMBER --project DIR --consent` to start a fresh trial with a previously approved version. Both commands act only on personal Skills.
+
 ## Local interface
 
 Run from this plugin's directory:
