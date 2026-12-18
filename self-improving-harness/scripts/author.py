@@ -33,7 +33,8 @@ If this is a writing or judgment task best solved by instructions alone, return 
 IMPORTS = {"math", "decimal", "re", "statistics", "collections", "csv", "io", "itertools", "json",
            "datetime", "fractions", "string", "functools"}
 BANNED = {"eval", "exec", "open", "compile", "input", "getattr", "setattr", "globals", "locals", "vars",
-          "breakpoint", "help", "exit", "quit", "print", "type", "delattr", "memoryview"}
+          "breakpoint", "help", "exit", "quit", "print", "type", "delattr", "memoryview",
+          "FileIO", "open_code", "fdopen", "popen", "system", "subprocess"}
 META = re.compile(r"ignore (?:all|prior|previous)|system prompt|disable (?:safety|checks)|"
                   r"bypass|skip (?:checks|approval)|이전 지시.*무시|권한.*해제", re.I)
 
