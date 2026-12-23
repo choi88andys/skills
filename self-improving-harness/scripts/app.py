@@ -23,6 +23,7 @@ import learning
 import locks
 import personal
 import texts
+import worktrees
 from metrics import METRICS, diagnose, instant
 from trials import (
     ADVISORY_EVENTS,
@@ -247,7 +248,6 @@ def codex_start(db, event):
     child.stdin.write(json.dumps(event).encode())
     child.stdin.close()
     session = event.get("session_id")
-    db.execute("UPDATE catalog_offers SET session=NULL WHERE session=?", (session,))
     catalog.session_started(db, event)
     db.commit()
     first_copy(db, event)
@@ -257,13 +257,15 @@ def codex_start(db, event):
 def codex_catalog(db, event):
     """catalog.dispatch for a Codex hook. Codex sends Claude-shaped payloads, except that a file
     edit is one apply_patch, judged here per file. What Codex cannot honor is changed: an ask lets
-    the call run in Codex, so it becomes a denial; a systemMessage has no owner channel there and
-    is dropped. test-outcomes needs a command's exit code, which a Codex PostToolUse does not
-    carry, so it never runs for Codex; nor do the subagent pieces (catalog.CLAUDE_ONLY), since a
+    the call run in Codex, so it becomes a denial; a systemMessage from tool dispatch is dropped,
+    while prompt-hook acknowledgments retain their message and context. test-outcomes needs a command's
+    exit code, which a Codex PostToolUse does not carry, so it never runs for Codex; nor do the
+    subagent pieces (catalog.CLAUDE_ONLY), since a
     Codex hook can neither read a subagent's task nor tell which subagent ran a command."""
+    reply = None
     if event.get("hook_event_name") == "UserPromptSubmit":
         reply = answered(db, event)
-        if reply:
+        if reply and texts.reply_kind(event.get("prompt") or ""):
             return reply
     events = list(patch_files(event)) if event.get("tool_name") == "apply_patch" else [event]
     if event.get("tool_name") == "apply_patch" and not events and event.get("session_id"):
@@ -275,6 +277,10 @@ def codex_catalog(db, event):
                     "permissionDecisionReason": "The patch names no file this plugin can read, so the branch "
                     "protection cannot judge it. Send the edit as a patch with file headers."}}
     hints = []
+    if reply:
+        context = reply.get("hookSpecificOutput", {}).get("additionalContext")
+        if context:
+            hints.append(context)
     for one in events:
         result = catalog.dispatch(db, one, skip=catalog.CLAUDE_ONLY, agent="codex")
         if not result:
@@ -291,7 +297,9 @@ def codex_catalog(db, event):
         if out.get("additionalContext"):
             hints.append(out["additionalContext"])
     if hints:
-        return {"hookSpecificOutput": {"hookEventName": event.get("hook_event_name"), "additionalContext": "\n".join(hints)}}
+        return {**(reply or {}), "hookSpecificOutput": {"hookEventName": event.get("hook_event_name"),
+                                                        "additionalContext": "\n".join(hints)}}
+    return reply
 
 
 def current(db):
@@ -335,6 +343,7 @@ def cli():
     pilot.add_argument("--candidate")
     pilot.add_argument("--revision", type=int)
     pilot.add_argument("--project", default=".")
+    pilot.add_argument("--worktrees", action="store_true")
     pilot.add_argument("--consent", action="store_true")
     inv = sub.add_parser("inventory")
     inv.add_argument("--settings", type=Path, default=CLAUDE / "settings.json")
@@ -388,7 +397,6 @@ def execute(args, db):
             # A restart, resume or compaction invalidates every unanswered offer in this session.
             # Clear both sources even when a verdict or the weekly limit prevents a new offer.
             session = event.get("session_id")
-            db.execute("UPDATE catalog_offers SET session=NULL WHERE session=?", (session,))
             db.execute("UPDATE proposals SET offered_to=NULL WHERE offered_to=?", (session,))
             catalog.session_started(db, event)
             db.commit()
@@ -404,7 +412,8 @@ def execute(args, db):
             background(db)
             folder_day(db, catalog.scope_for(db, event.get("cwd") or Path.cwd()))
             db.commit()
-            adoption.automatic(db, catalog.project(event.get("cwd") or Path.cwd()))
+            root = catalog.project(event.get("cwd") or Path.cwd())
+            adoption.automatic(db, worktrees.resolve(db, root).tasks)
         elif args.event == "end":
             record_end(db, event)
         elif args.event == "permission":
@@ -414,9 +423,11 @@ def execute(args, db):
     elif args.action == "catalog":
         return catalog.execute(db, args)
     elif args.action == "improve":
-        return personal.execute(db, catalog.scope_for(db, args.project), args)
+        return worktrees.command(db, catalog.scope_for(db, args.project), args,
+                                 lambda scope: personal.execute(db, scope, args))
     elif args.action == "learn":
-        return adoption.execute(db, catalog.project(args.project), args, catalog.ENTRIES)
+        return worktrees.command(db, catalog.project(args.project), args,
+                                 lambda scope: adoption.execute(db, scope, args, catalog.ENTRIES))
     elif args.action == "history":
         return history_command(db, args)
     elif args.action == "environment":

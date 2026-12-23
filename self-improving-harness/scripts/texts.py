@@ -138,7 +138,7 @@ AFFIRM = (r"(?:yes|y|ok|okay|sure|네+|넵|예|응+|ㅇㅇ|좋아요?|좋습니�
 # "네?" and "응?" ask what was meant, so a question mark at the end is not a yes.
 YES = re.compile(rf"^[^\w?？]*{AFFIRM}(?:[\s,.!~]+{AFFIRM})*[\s,.!~]*$", re.IGNORECASE)
 # The other answers to an offer, each a reply made only of its words. "never" stops the offers; "later"
-# and a bare "no" bring the offer back after a wait (catalog.LATER), as does a prompt about something else.
+# and a bare "no" bring the offer back after a wait (catalog.LATER).
 NO_WORDS = r"(?:아니(?:요|오)?|아뇨|싫어요?|ㄴㄴ|no|nope)"
 LATER_WORDS = (r"(?:나중에|다음에|이따가?|later|not now|ask (?:me )?later)"
                r"(?:\s*(?:요|해\s*(?:줘|주세요)|(?:다시\s*)?물어\s*(?:봐|줘|주세요)(?:\s*요)?))?")
@@ -170,8 +170,6 @@ SEEN = {
              "이 폴더에서 여러 파일이나 row를 한꺼번에 바꾸는 일이 {n}번 있었어요."),
     "drafting": ("You asked for a plan or PRD without a reference file {n} times.",
                  "참고 파일 없이 기획서나 PRD를 써 달라는 요청이 {n}번 있었어요."),
-    "dev-terms": ("Replies here used developer terms {n} times, such as {examples}.",
-                  "이 폴더에서 답변에 개발 용어가 {n}번 나왔어요(예: {examples})."),
     "repeat-corrections": ("Conversations here with two corrections in a row: {n}.",
                            "이 폴더에서 정정이 연달아 두 번 나온 대화가 {n}번 있었어요."),
     "long-sessions": ("Conversations here that went past 20 messages: {n}.", "이 폴더에서 메시지가 20번을 넘은 대화가 {n}번 있었어요."),
@@ -209,7 +207,8 @@ FACTS = {
                      "처음 설정할 때 안내하는 예방 기능이에요. 위험한 명령을 발견했다는 뜻은 아니에요."),
     "git": ("This folder keeps its history in Git.", "이 폴더는 Git으로 기록을 관리해요."),
     "nogit": ("This folder has no version history such as Git.", "이 폴더에는 Git 같은 버전 기록이 없어요."),
-    "about-me": ("No note about your work has been saved with this feature yet.", "아직 이 기능으로 적어 둔 내용이 없어요."),
+    "about-me": ("No work profile was found in the instructions loaded for every conversation.",
+                 "모든 대화에서 읽는 지시 파일에서 업무 소개를 찾지 못했어요."),
     "non-developer": ("You said you do not write code.", "코드를 쓰지 않는다고 하셨어요."),
     "loose-folder": ("This conversation started outside a work folder, such as the home folder or the Desktop.",
                      "이번 대화를 작업 폴더가 아닌 곳(홈 폴더나 바탕화면 같은)에서 시작했어요."),
@@ -372,14 +371,32 @@ def reply_kind(prompt):
     return None
 
 
+def named_reply_kind(prompt, piece):
+    """A decision addressed to a specific offered feature. Only a full, explicit yes can enable it."""
+    for label in {piece, name(piece, "ko")}:
+        words = r"\s*".join(re.escape(word) for word in label.split())
+        match = re.match(rf"^[`'\"]?{words}[`'\"]?(?:\s+기능)?(?:\s+|\s*[:,]\s*)(.+)$",
+                         prompt.strip(), re.I | re.S)
+        if not match:
+            continue
+        answer = match[1]
+        kind = reply_kind(answer)
+        if kind:
+            return kind
+        first_sentence = re.split(r"[.!\n]", answer, maxsplit=1)[0]
+        kind = reply_kind(first_sentence)
+        if kind in ("never", "later", "no"):
+            return kind
+    return None
+
+
 def _actor(text, agent):
     """Localize the actor only in feature copy, keeping product names and source attributions intact."""
     return re.sub(r"Claude(?! Code)", "Codex", text) if agent == "codex" else text
 
 
-def observation(signal, count, lang, typed=None, rule=False, examples=()):
-    """What was seen that the offer rests on, in one sentence, or "" when nothing was. `examples` names
-    what was counted, where the sentence lists some."""
+def observation(signal, count, lang, typed=None, rule=False):
+    """What was seen that the offer rests on, in one sentence, or "" when nothing was."""
     i = 1 if lang == "ko" else 0
     if rule:
         return RULE_SEEN[i].format(n=count) if count else ""
@@ -388,7 +405,7 @@ def observation(signal, count, lang, typed=None, rule=False, examples=()):
             return (f"You write in {LANGUAGE_NAMES[typed][0]}.", f"{LANGUAGE_NAMES[typed][1]}로 쓰고 계세요.")[i]
         return ("This computer's language is Korean.", "이 컴퓨터의 언어가 한국어예요.")[i]
     if count and signal in SEEN:
-        return SEEN[signal][i].format(n=count, examples=", ".join(examples))
+        return SEEN[signal][i].format(n=count)
     return FACTS[signal][i] if signal in FACTS else ""
 
 
@@ -407,12 +424,14 @@ def offer(entry, lang, trial, evidence="", step=0, folder="", agent="claude"):
         where = "이 컴퓨터에서" if entry.everywhere else (f"이 폴더({folder})에서" if folder else "이 폴더에서")
         return (f"{where} '{NAMES_KO[entry.id]}' 기능을 켤까요? {_actor(PLAIN_KO[entry.id], agent)}{terms}{why}\n"
                 f"'네'라고 하면 켜요. '나중에'라고 하면 {WAITS['ko'][step]} 뒤에 다시 물어볼게요. "
-                "이 제안을 다시 받지 않으려면 '다시 묻지 마세요'라고 답해 주세요.")
+                "이 제안을 다시 받지 않으려면 '다시 묻지 마세요'라고 답해 주세요. "
+                "다른 일을 하다가 답하려면 기능 이름도 함께 적어 주세요.")
     description = entry.plain or (entry.instruction if entry.kind == "check" else entry.check)
     why = f"\nWhy: {evidence}" if evidence else ""
     where = "on this computer" if entry.everywhere else "in this project"
     return (f"Turn on {entry.id} {where}? {_actor(description, agent)}{TERMS['en'] if trial else ''}{why}\n"
-            f"Reply yes to turn it on, later to be asked again in {WAITS['en'][step]}, or never to stop asking.")
+            f"Reply yes to turn it on, later to be asked again in {WAITS['en'][step]}, or never to stop asking. "
+            "If you do other work first, include the feature name in your reply.")
 
 
 def _quoted(pieces, lang):
