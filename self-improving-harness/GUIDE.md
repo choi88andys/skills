@@ -94,7 +94,7 @@ If you use Git worktrees, you can ask to share learning across this checkout and
 
 ## Pieces that help without code
 
-- **about-me**: asked once for the computer when the instructions every conversation reads do not already contain a work profile. Claude asks a few short questions about your work (your role, whether you write code, the programs and units you use, what you can check yourself) and saves the answers in that instruction file. Change them any time by asking.
+- **about-me**: asked once for the computer when the instructions every conversation reads do not already contain a work profile and the plugin can save to at least one instruction file. Claude asks a few short questions about your work (your role, whether you write code, the programs and units you use, what you can check yourself) and saves the answers in that instruction file. Change them any time by asking.
 - **plain-words**: Claude explains without commands or technical terms, and mentions a feature when it would help you: a one-line tip, such as Esc to stop Claude or `claude --continue` to reopen a conversation, each once per conversation. It is offered after repeated requests for another explanation, or right after you tell about-me that you do not write code. It is tried before it stays.
 - **restate-goal**: with a short request, Claude first says in one line what it understood (the goal, what done looks like, what must not change), then starts without waiting.
 - **samples-first**: when many files or rows change the same way, Claude changes two or three first, checks and shows them, then goes on unless something looks wrong. Ask it to wait after the samples if you want to look first.

@@ -168,6 +168,18 @@ class BasicPieces(Folder):
         self.assertEqual(catalog.execute(self.db, args), {"piece": "about-me", "operation": "never"})
         self.assertNotIn(catalog.ABOUT_ME, self.eligible())
 
+    def test_automatic_interview_requires_a_target_the_plugin_can_manage(self):
+        shared = self.root / "dotfiles"
+        shared.mkdir()
+        for home, filename in ((self.claude, "CLAUDE.md"), (self.codex, "AGENTS.md")):
+            source = shared / filename
+            source.write_text("# Global instructions\n- Work solo.\n- Use KST.\n", encoding="utf-8")
+            (home / filename).symlink_to(source)
+        self.assertTrue(about.managed_only())
+        self.assertNotIn(catalog.ABOUT_ME, self.eligible())
+        # An explicit interview remains available, with the usual managed-file handoff.
+        self.assertEqual(len(self.save()["managed"]), 2)
+
     def test_not_a_developer_brings_plain_words_next_even_with_git(self):
         (self.folder / ".git").mkdir()
         self.assertNotIn("plain-words", self.eligible())

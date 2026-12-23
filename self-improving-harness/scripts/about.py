@@ -61,6 +61,12 @@ def managed(path):
     return any((parent / ".git").exists() for parent in (folder, *folder.parents))
 
 
+def managed_only():
+    """An automatic interview has nowhere to save when every target belongs to another manager."""
+    files = targets()
+    return bool(files) and all(managed(path) for path in files)
+
+
 def block(note):
     return f"{START}\n## About me\n{note.strip()}\n{END}\n"
 

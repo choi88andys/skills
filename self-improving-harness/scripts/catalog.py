@@ -322,7 +322,7 @@ NEW_PIECES = (
     Entry(ABOUT_ME, "skill", "communication", "setting", ABOUT_ME,
           "Once for this computer: read what the user-level instruction files already say about the user, ask only "
           "for what is missing (role, whether they write code, programs, units, what they can check), and save it "
-          "there between markers. Offered when no global work profile has been supplied.", "",
+          "there between markers. Offered when no global work profile has been supplied and the plugin can save to an instruction file.", "",
           plain="Claude asks a few short questions about your work, such as your role and the programs and units "
                 "you use, and saves the answers where every conversation reads them, so it answers for you without "
                 "being told again.", everywhere=True),
@@ -652,6 +652,7 @@ def describe(db, scope):
         if entry.id == ABOUT_ME:
             item["note_saved"] = about.written()
             item["profile_supplied"] = work_profile_supplied()
+            item["managed_only"] = about.managed_only()
             item["developer_terms"] = {"count": observed(db, scope, DEV_TERMS) or 0,
                                        "examples": term_examples(db, scope)}
         result.append(item)
@@ -804,7 +805,7 @@ def signals(db, scope):
     typed = db.execute("SELECT value FROM metadata WHERE key='typed_language'").fetchone()
     if texts.language(db) == "ko" or (typed and typed[0] in LANGUAGES):
         result.add("other-language")
-    if not work_profile_supplied():
+    if not work_profile_supplied() and not about.managed_only():
         result.add(ABOUT_ME)
     if habits.loose_folder(scope, Path.home()):
         result.add(LOOSE_FOLDER)
