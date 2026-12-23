@@ -119,7 +119,7 @@ ABOUT_ME = "about-me"
 CORRECTIONS = "corrections"     # a correction, or a short edit request that names a file
 BULK = "bulk"                   # a request to change many files or rows, or a turn that changed many files
 DRAFTING = "drafting"           # a plan or PRD asked for with no reference file
-DEV_TERMS = "dev-terms"         # developer terms in Claude's replies: about-me's evidence, never its gate
+DEV_TERMS = "dev-terms"         # diagnostic count, independent of about-me eligibility and offer priority
 NON_DEVELOPER = "non-developer" # the person told about-me they do not write code
 SHORT_REQUEST = 200
 SHORT_EDIT = 60
@@ -322,11 +322,10 @@ NEW_PIECES = (
     Entry(ABOUT_ME, "skill", "communication", "setting", ABOUT_ME,
           "Once for this computer: read what the user-level instruction files already say about the user, ask only "
           "for what is missing (role, whether they write code, programs, units, what they can check), and save it "
-          "there between markers. Offered whether or not the folder has Git or instruction files; the offer shows "
-          "how often Claude's replies here used developer terms.", "",
+          "there between markers. Offered when no global work profile has been supplied.", "",
           plain="Claude asks a few short questions about your work, such as your role and the programs and units "
                 "you use, and saves the answers where every conversation reads them, so it answers for you without "
-                "being told again.", shows=DEV_TERMS, everywhere=True),
+                "being told again.", everywhere=True),
     # The person's answer takes precedence over an inference from their requests.
     Entry("plain-words", "rule", "communication", "reasks", "reasks",
           "Count sessions with a request for another explanation.", PLAIN_INSTRUCTION,
@@ -652,6 +651,9 @@ def describe(db, scope):
             item["repeated_now"] = count_repeats(db, scope)
         if entry.id == ABOUT_ME:
             item["note_saved"] = about.written()
+            item["profile_supplied"] = work_profile_supplied()
+            item["developer_terms"] = {"count": observed(db, scope, DEV_TERMS) or 0,
+                                       "examples": term_examples(db, scope)}
         result.append(item)
     return result
 
@@ -802,7 +804,7 @@ def signals(db, scope):
     typed = db.execute("SELECT value FROM metadata WHERE key='typed_language'").fetchone()
     if texts.language(db) == "ko" or (typed and typed[0] in LANGUAGES):
         result.add("other-language")
-    if not about.written():
+    if not work_profile_supplied():
         result.add(ABOUT_ME)
     if habits.loose_folder(scope, Path.home()):
         result.add(LOOSE_FOLDER)
@@ -824,10 +826,21 @@ def offer(db, scope, session, agent="claude"):
         db.execute("INSERT INTO metadata VALUES('welcomed', ?)", (time.time(),))
         greeting = texts.welcome(lang, agent)
     scopes = worktrees.resolve(db, scope)
-    text = "\n\n".join(filter(None, (greeting, folder_line(db, scope, lang, agent), pdf_line(db, scope, lang),
-                                      quietly(weekly.notice, db, scopes.tasks, lang),
-                                      _offer(db, scope, session, lang, agent, scopes))))
-    return {"systemMessage": text} if text else None
+    lines = (greeting, folder_line(db, scope, lang, agent), pdf_line(db, scope, lang),
+             quietly(weekly.notice, db, scopes.tasks, lang))
+    proposal = _offer(db, scope, session, lang, agent, scopes)
+    text = "\n\n".join(filter(None, (*lines, proposal)))
+    if not text:
+        return None
+    result = {"systemMessage": text}
+    if proposal and db.execute("SELECT 1 FROM catalog_offers WHERE session=?", (session,)).fetchone():
+        result["hookSpecificOutput"] = {
+            "hookEventName": "SessionStart",
+            "additionalContext": ("The self-improving-harness plugin displayed the following offer to the user. "
+                                  "The plugin processes consent itself. Continue unrelated work normally and "
+                                  "do not repeat the offer unless the user asks about it.\n" + proposal),
+        }
+    return result
 
 
 def folder_line(db, scope, lang, agent):
@@ -874,7 +887,11 @@ def note_long_pdfs(db, scope, files):
 
 def session_started(db, event):
     """Count a new conversation the person started themselves (/clear): fresh-start's sign that they
-    know when to start one, so it stops suggesting it."""
+    know when to start one, so it stops suggesting it. A resume invalidates any pending answer."""
+    session = event.get("session_id")
+    for row in db.execute("SELECT project,piece FROM catalog_offers WHERE session=?", (session,)).fetchall():
+        put_off(db, asked(row["project"], row["piece"]), row["piece"])
+    db.execute("UPDATE catalog_offers SET session=NULL WHERE session=?", (session,))
     if event.get("source") == "clear":
         db.execute("""INSERT INTO metadata VALUES('fresh-starts', 1) ON CONFLICT(key)
                       DO UPDATE SET value=value+1""")
@@ -910,10 +927,12 @@ def reply_language_set(scope, agent="claude"):
     return instructed(scope, agent, REPLY_RULE)
 
 
-def instructed(scope, agent, rule):
-    """Check global and project instructions, following imports only in Claude Code."""
-    paths = ([environment.codex_home() / "AGENTS.md", Path(scope) / "AGENTS.md"] if agent == "codex" else
-             [environment.claude_home() / "CLAUDE.md", Path(scope) / "CLAUDE.md", Path(scope) / ".claude/CLAUDE.md"])
+def instruction_texts(scope, agent):
+    """Read global and optional project instructions, following imports only in Claude Code."""
+    paths = [environment.codex_home() / "AGENTS.md" if agent == "codex" else environment.claude_home() / "CLAUDE.md"]
+    if scope is not None:
+        paths += ([Path(scope) / "AGENTS.md"] if agent == "codex" else
+                  [Path(scope) / "CLAUDE.md", Path(scope) / ".claude/CLAUDE.md"])
     queue = [(p, 0) for p in paths]
     seen = set()
     while queue and len(seen) < 30:
@@ -926,30 +945,40 @@ def instructed(scope, agent, rule):
             text = path.read_text(encoding="utf-8", errors="replace")[:256_000]
         except OSError:
             continue
-        if rule.search(text):
-            return True
+        yield text
         if agent == "claude" and depth < 5:   # Claude Code follows imports up to five hops
             queue += [(Path(target) if target.startswith("~") else path.parent / target, depth + 1)
                       for target in IMPORT.findall(text)]
-    return False
+
+
+def instructed(scope, agent, rule):
+    return any(rule.search(text) for text in instruction_texts(scope, agent))
+
+
+def work_profile_supplied():
+    """Recognize explicit work profiles in global instructions, including Claude's imports."""
+    return about.written() or any(about.PROFILE.search(FENCED.sub("", text))
+                                  for agent in ("claude", "codex") for text in instruction_texts(None, agent))
 
 
 def eligible(db, scope, matches, agent):
     """Pieces that may be offered, most evident first: one whose signal was counted comes before one
     offered for a fact about the folder. Never a piece chosen here, one the person asked never to be
     offered again, one still waiting after a "later", or one another session is showing now. An offer
-    whose session never answered it within LATER[0] counts as put off, like a prompt that ignored it."""
+    whose session never answered it within LATER[0] counts as put off."""
     now = time.time()
-    stale = db.execute("SELECT piece FROM catalog_offers WHERE project=? AND session IS NOT NULL AND offered<?",
-                       (scope, now - LATER[0])).fetchall()
+    stale = db.execute("SELECT project,piece FROM catalog_offers WHERE session IS NOT NULL AND offered<?",
+                       (now - LATER[0],)).fetchall()
     for row in stale:
-        put_off(db, asked(scope, row["piece"]), row["piece"])
-    db.execute("UPDATE catalog_offers SET session=NULL WHERE project=? AND session IS NOT NULL AND offered<?",
-               (scope, now - LATER[0]))
+        if row["project"] == scope or row["piece"] in EVERYWHERE:
+            put_off(db, asked(row["project"], row["piece"]), row["piece"])
+            db.execute("UPDATE catalog_offers SET session=NULL WHERE project=? AND piece=?",
+                       (row["project"], row["piece"]))
     chosen = {r[0] for r in db.execute("""SELECT piece FROM catalog_choices WHERE project=?
                   UNION SELECT piece FROM catalog_offers WHERE project=? AND session IS NOT NULL""", (scope, scope))}
-    # A piece asked once for the computer is chosen for every folder once it is on in one.
+    # Computer-wide choices and pending offers also hold across folders.
     chosen |= EVERYWHERE.intersection(r[0] for r in db.execute("SELECT DISTINCT piece FROM catalog_choices WHERE enabled=1"))
+    chosen |= EVERYWHERE.intersection(r[0] for r in db.execute("SELECT DISTINCT piece FROM catalog_offers WHERE session IS NOT NULL"))
     if on_anywhere(db, AUTONOMY):
         chosen.update(guards(scope))
     chosen.update(provided.pieces(scope, agent))
@@ -1014,8 +1043,7 @@ def evidence(db, scope, entry, lang, matches=None):
     """What an offer rests on: what was seen here, then why the piece helps where a source says so."""
     typed = db.execute("SELECT value FROM metadata WHERE key='typed_language'").fetchone()
     signal, count = shown_signal(db, scope, entry, signals(db, scope) if matches is None else matches)
-    seen = texts.observation(signal, count, lang, typed[0] if typed else None, rule=entry.kind == "check",
-                             examples=term_examples(db, scope) if signal == DEV_TERMS else ())
+    seen = texts.observation(signal, count, lang, typed[0] if typed else None, rule=entry.kind == "check")
     return " ".join(filter(None, (seen, texts.reason(entry.id, lang))))
 
 
@@ -1074,11 +1102,11 @@ def follow_up(db, scope, session, piece, agent="claude"):
 
 
 def answer(db, scope, session, prompt):
-    """The first prompt after an offer shown in this session, at its start or right after another
-    piece (follow_up), answers it: "yes" turns the piece on, "never" stops offering it, and "later", a
-    bare "no" or a prompt about something else offers it again after a wait that grows with each
-    decline (LATER). Only that first prompt counts, so a later "yes" to something else cannot turn
-    anything on."""
+    """Answer the offer shown in this session. After unrelated work, require the feature name;
+    a later bare yes could answer a different question. Personal Skill proposals retain their
+    immediate-reply consent to an exact revision."""
+    if not db.in_transaction and db.execute("SELECT 1 FROM catalog_offers WHERE session=?", (session,)).fetchone():
+        db.execute("BEGIN IMMEDIATE")
     rows = db.execute("SELECT piece,offered FROM catalog_offers WHERE project=? AND session=?", (scope, session)).fetchall()
     if not rows:
         owner = worktrees.resolve(db, scope).labels
@@ -1090,11 +1118,11 @@ def answer(db, scope, session, prompt):
         if not rows:
             return
         scope = owner
-    db.execute("UPDATE catalog_offers SET session=NULL WHERE project=? AND session=?", (scope, session))
     lang = texts.language(db)
     pieces = [r["piece"] for r in rows]
     kind = texts.reply_kind(prompt)
     if any(p.startswith(personal.OFFER) for p in pieces):
+        db.execute("UPDATE catalog_offers SET session=NULL WHERE project=? AND session=?", (scope, session))
         if len(pieces) != 1:
             return None  # No single proposal can own this reply.
         piece = pieces[0]
@@ -1110,6 +1138,20 @@ def answer(db, scope, session, prompt):
                 return None
             message = "나중에 다시 물어볼게요." if lang == "ko" else "This Skill will be offered later."
         return _acknowledged(message, message)
+    # Keep the offer answerable without letting an unrelated future yes enable anything.
+    offer = [[r["piece"], r["offered"]] for r in rows]
+    interrupted = workflows.get(db, scope, session, "interrupted-offer") == offer
+    if interrupted:
+        kind = None
+    named = texts.named_reply_kind(prompt, pieces[0]) if len(pieces) == 1 else None
+    kind = named or kind
+    if not kind and all(time.time() - r["offered"] < LATER[0] for r in rows):
+        if not interrupted:
+            workflows.put(db, scope, session, "interrupted-offer", offer)
+        return None
+    db.execute("UPDATE catalog_offers SET session=NULL WHERE project=? AND session=?", (scope, session))
+    if kind == "yes" and any(time.time() - r["offered"] >= LATER[0] for r in rows):
+        kind = None
     if kind == "yes":
         if pieces == ["test-outcomes"]:
             return {"systemMessage": texts.choose_test(lang)}
@@ -1125,8 +1167,7 @@ def answer(db, scope, session, prompt):
                              "and turned on: " + ", ".join(texts.name(p, lang) for p in turned), then)
     if kind == "never":
         for piece in pieces:
-            db.execute("""INSERT INTO catalog_asks(project,piece,never) VALUES(?,?,1)
-                          ON CONFLICT(project,piece) DO UPDATE SET never=1""", (asked(scope, piece), piece))
+            never_offer(db, scope, piece)
         return _acknowledged(texts.never(pieces, lang), "so it is never offered again")
     step = 0
     for piece in pieces:
@@ -1134,6 +1175,15 @@ def answer(db, scope, session, prompt):
     if kind in ("later", "no"):
         return _acknowledged(texts.later(pieces, step, lang), "so it is offered again later")
     return None
+
+
+def never_offer(db, scope, piece):
+    """Honor a permanent refusal for the piece's folder or computer-wide scope."""
+    owner = asked(scope, piece)
+    db.execute("""INSERT INTO catalog_asks(project,piece,never) VALUES(?,?,1)
+                  ON CONFLICT(project,piece) DO UPDATE SET never=1""", (owner, piece))
+    db.execute("UPDATE catalog_offers SET session=NULL WHERE piece=? AND (project=? OR ?='')",
+               (piece, owner, owner))
 
 
 def put_off(db, project, piece):
@@ -1155,7 +1205,7 @@ def _acknowledged(message, what, then=()):
     if then:
         context += "Acknowledge it in one short sentence in the user's language, then: " + " ".join(then)
     else:
-        context += "It asks for nothing else. Acknowledge it in one short sentence in the user's language."
+        context += "Acknowledge it in one short sentence in the user's language, then handle any other request in the prompt."
     return {"systemMessage": message,
             "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": context}}
 
@@ -1372,7 +1422,7 @@ def developer_terms(text):
 
 
 def count_terms(db, scope, message):
-    """about-me's evidence: how often a finished reply used developer terms, and which ones. Only the
+    """Work-vocabulary diagnostic: how often a finished reply used developer terms, and which ones. Only the
     counts of terms from a fixed list are kept, never the reply."""
     found = developer_terms(message)
     if not found:
@@ -2017,7 +2067,7 @@ def _before_tool(db, scope, sid, event, active, stops=None):
 
 def command(parser):
     cat = parser.add_parser("catalog")
-    cat.add_argument("operation", choices=("list", "enable", "disable", "enforce", "observe", "audit", "review-block", "keep", "check",
+    cat.add_argument("operation", choices=("list", "enable", "disable", "never", "enforce", "observe", "audit", "review-block", "keep", "check",
                                               "compare", "run", "checkpoint", "about-me"))
     cat.add_argument("piece", nargs="?", choices=ENTRIES)
     cat.add_argument("--project", default=".")
@@ -2097,6 +2147,9 @@ def execute(db, args):
                       WHERE project=? ORDER BY id DESC LIMIT 100""", (scope,))]
     if not args.piece:
         raise ValueError("Name a catalog entry")
+    if args.operation == "never":
+        never_offer(db, scope, args.piece)
+        return {"piece": args.piece, "operation": args.operation}
     if args.operation in ("enforce", "observe"):
         if args.piece not in MODAL:
             raise ValueError("Only " + ", ".join(MODAL) + " has an observe and a block mode")

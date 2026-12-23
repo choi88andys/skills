@@ -374,11 +374,15 @@ class Offers(Folder):
             self.assertNotIn("file-history", (catalog.offer(self.db, self.scope, "year") or {}).get("systemMessage", ""))
         self.assertEqual(self.asks("file-history")[2], 1)
 
-    def test_a_prompt_that_ignores_the_offer_puts_it_off_quietly(self):
+    def test_a_prompt_that_ignores_the_offer_leaves_it_answerable_by_name(self):
         catalog.offer(self.db, self.scope, "s1")
         self.assertIsNone(catalog.answer(self.db, self.scope, "s1", "엑셀 정리해 줘"))
-        self.assertEqual(self.asks("file-history")[0], 1)
+        self.assertIsNone(catalog.answer(self.db, self.scope, "s1", "yes"))
+        self.assertFalse(self.db.execute("SELECT 1 FROM catalog_asks WHERE piece='file-history'").fetchone())
         self.assertFalse(self.db.execute("SELECT 1 FROM catalog_choices WHERE enabled=1").fetchone())
+        self.assertIn("not be offered again", catalog.answer(self.db, self.scope, "s1",
+                                                            "file-history never. Explain why.")["systemMessage"])
+        self.assertEqual(self.asks("file-history")[2], 1)
 
     def test_an_offer_no_session_answered_counts_as_put_off(self):
         now = time.time()

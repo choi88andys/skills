@@ -57,8 +57,10 @@ Claude runs the commands for you. If an answer has words you do not know, ask "S
 Now and then, at the start of a session, a message asks whether to turn one piece on. It says what would change for you, then what the offer rests on: what the plugin saw in this folder (for example "You asked to fix something broken 3 times"), and why the piece helps where a source says so. It is in Korean if you write Korean. At most two offers come in a week. Your first message answers it:
 
 - `yes` (`네`, `예` and `응` work too) turns it on in this project.
-- `later` (`나중에`), or a plain `no`, asks again after 2 hours, then after a day, a week, and every 4 weeks after that. A first message about something else counts as later too. These waits are the cooldown Chrome uses for a sign-in prompt you close ([Chrome docs](https://developer.chrome.com/docs/identity/fedcm/customization)).
+- `later` (`나중에`), or a plain `no`, asks again after 2 hours, then after a day, a week, and every 4 weeks after that. These waits are the cooldown Chrome uses for a sign-in prompt you close ([Chrome docs](https://developer.chrome.com/docs/identity/fedcm/customization)).
 - `never` (`다시 묻지 마`) stops offering it. You can still ask for it by name.
+
+You can do other work first, then answer a bundled offer by name in the same conversation, for example “about-me never.” An unanswered offer expires after 2 hours. Personal Skill trials still need the immediate answer to their exact proposal.
 
 Setup can suggest a protection before anything goes wrong. An ordinary command does not count as a sign of danger. Workflow suggestions normally need repeated activity in this folder. The plugin skips unsupported pieces and checks for existing settings and protections declared by your hooks. You can still ask for a piece by name.
 
@@ -92,7 +94,7 @@ If you use Git worktrees, you can ask to share learning across this checkout and
 
 ## Pieces that help without code
 
-- **about-me**: asked once for the computer, not per folder. Claude asks a few short questions about your work (your role, whether you write code, the programs and units you use, what you can check yourself) and saves the answers in the instruction file every conversation reads. Change them any time by asking.
+- **about-me**: asked once for the computer when the instructions every conversation reads do not already contain a work profile. Claude asks a few short questions about your work (your role, whether you write code, the programs and units you use, what you can check yourself) and saves the answers in that instruction file. Change them any time by asking.
 - **plain-words**: Claude explains without commands or technical terms, and mentions a feature when it would help you: a one-line tip, such as Esc to stop Claude or `claude --continue` to reopen a conversation, each once per conversation. It is offered after repeated requests for another explanation, or right after you tell about-me that you do not write code. It is tried before it stays.
 - **restate-goal**: with a short request, Claude first says in one line what it understood (the goal, what done looks like, what must not change), then starts without waiting.
 - **samples-first**: when many files or rows change the same way, Claude changes two or three first, checks and shows them, then goes on unless something looks wrong. Ask it to wait after the samples if you want to look first.

@@ -59,14 +59,14 @@ class BasicPieces(Folder):
         self.only(catalog.ABOUT_ME)
         message = self.offered()
         self.assertIn("Turn on about-me on this computer?", message)
-        self.assertIn("No note about your work has been saved with this feature yet.", message)
+        self.assertIn("No work profile was found in the instructions loaded for every conversation.", message)
         self.assertIn("little coding experience", message)
         entry = catalog.ENTRIES[catalog.ABOUT_ME]
         korean = texts.offer(entry, "ko", False, catalog.evidence(self.db, self.scope, entry, "ko"))
         self.assertIn("이 컴퓨터에서 '하는 일 알려 두기' 기능을 켤까요?", korean)
-        self.assertIn("근거: 아직 이 기능으로 적어 둔 내용이 없어요.", korean)
+        self.assertIn("근거: 모든 대화에서 읽는 지시 파일에서 업무 소개를 찾지 못했어요.", korean)
 
-    def test_developer_terms_in_replies_are_its_evidence_never_its_gate(self):
+    def test_developer_terms_in_replies_are_diagnostic_only(self):
         self.assertIn(catalog.ABOUT_ME, self.eligible())   # no reply yet, offered all the same
         order = self.eligible()
         self.assertNotIn("plain-words", order)
@@ -78,10 +78,11 @@ class BasicPieces(Folder):
             "```python\nimport pandas\npandas.read_excel('a.xlsx')\n```"))
         self.assertEqual(catalog.observed(self.db, self.scope, catalog.DEV_TERMS), 4)
         message = self.offered()
-        self.assertIn("Replies here used developer terms 4 times, such as 스크립트, 경로, 커밋.", message)
+        self.assertNotIn("developer terms 4 times", message)
         entry = catalog.ENTRIES[catalog.ABOUT_ME]
-        self.assertIn("이 폴더에서 답변에 개발 용어가 4번 나왔어요(예: 스크립트, 경로, 커밋).",
-                      catalog.evidence(self.db, self.scope, entry, "ko"))
+        self.assertNotIn("개발 용어", catalog.evidence(self.db, self.scope, entry, "ko"))
+        row = next(r for r in catalog.describe(self.db, self.scope) if r["id"] == catalog.ABOUT_ME)
+        self.assertEqual(row["developer_terms"], {"count": 4, "examples": ["스크립트", "경로", "커밋"]})
         self.assertNotIn("pandas", "\n".join(self.db.iterdump()))   # counts of listed terms only
 
     def test_yes_starts_the_interview_and_the_note_reaches_each_agents_file(self):
@@ -107,6 +108,65 @@ class BasicPieces(Folder):
         row = next(r for r in catalog.describe(self.db, self.scope) if r["id"] == catalog.ABOUT_ME)
         self.assertEqual((row["note_saved"], row["recorded"]["saved"]), (True, 2))
         self.assertIn("Help the user tell you once", self.context(self.prompt("내 역할 다시 적어 줘")))
+
+    def test_codex_offer_reaches_the_model_and_named_refusal_survives_other_work(self):
+        self.only(catalog.ABOUT_ME)
+        self.enable("brief-first")
+        with patch.dict(os.environ, HARNESS_TRIALS_LANGUAGE="ko"):
+            with patch("subprocess.Popen"):
+                start = app.codex_start(self.db, {"session_id": "o1", "cwd": self.scope,
+                                                  "hook_event_name": "SessionStart"})
+            self.assertIn("하는 일 알려 두기", start["systemMessage"])
+            self.assertIn(start["systemMessage"], self.context(start))
+            self.assertEqual(start["hookSpecificOutput"]["hookEventName"], "SessionStart")
+
+            def submit(prompt):
+                event = {"session_id": "o1", "hook_event_name": "UserPromptSubmit",
+                         "cwd": self.scope, "prompt": prompt}
+                return app.codex_catalog(self.db, event)
+
+            self.assertIsNone(submit("이 Slack 메시지의 의미를 알려 줘"))
+            self.assertIsNone(submit("네"))
+            result = submit("하는일 알려두기 다시 묻지 마. 그리고 신규 기획서 써 줘.")
+            self.assertIn("다시 묻지 않을게요", result["systemMessage"])
+            self.assertIn("handle any other request", self.context(result))
+            self.assertIn("write BRIEF.md", self.context(result))
+        self.assertEqual(self.db.execute(
+            "SELECT never FROM catalog_asks WHERE project='' AND piece='about-me'").fetchone()[0], 1)
+        self.assertFalse(self.db.execute("SELECT 1 FROM catalog_choices WHERE piece='about-me'").fetchone())
+        other = self.root / "other"
+        other.mkdir()
+        self.assertNotIn(catalog.ABOUT_ME, self.eligible(catalog.project(other)))
+
+    def test_interrupted_offer_requires_an_explicit_named_decision(self):
+        self.only(catalog.ABOUT_ME)
+        self.assertIn("about-me", self.offered())
+        self.assertIsNone(catalog.answer(self.db, self.scope, "o1", "Review this PR."))
+        self.assertIsNone(catalog.answer(self.db, self.scope, "o1", "about-me yes. Also update the PR."))
+        self.assertIsNone(catalog.answer(self.db, self.scope, "o1", "yes"))
+        self.assertIn("about-me", self.context(catalog.answer(self.db, self.scope, "o1", "about-me yes")))
+        self.assertTrue(self.db.execute("SELECT 1 FROM catalog_choices WHERE piece='about-me' AND enabled=1").fetchone())
+
+    def test_existing_global_profile_suppresses_the_proposal_but_project_rules_do_not(self):
+        profile = "# Instructions\n## About me\nI write code and maintain a plugin.\nI use KST and GitHub.\n"
+        (self.folder / "AGENTS.md").write_text(profile, encoding="utf-8")
+        (self.codex / "AGENTS.md").write_text("# About me\n\n## Rules\nUse Git.\n"
+                                             "```md\n## Work profile\nExample only\n```\n", encoding="utf-8")
+        self.assertIn(catalog.ABOUT_ME, self.eligible())
+        (self.codex / "AGENTS.md").write_text(profile, encoding="utf-8")
+        self.assertNotIn(catalog.ABOUT_ME, self.eligible())
+        (self.codex / "AGENTS.md").write_text("# Instructions\n", encoding="utf-8")
+        shared = self.root / "shared.md"
+        shared.write_text("<!-- self-improving-harness:about-me provided -->\n", encoding="utf-8")
+        (self.claude / "CLAUDE.md").write_text("@../shared.md\n", encoding="utf-8")
+        self.assertNotIn(catalog.ABOUT_ME, self.eligible())
+
+    def test_permanent_refusal_command_does_not_need_a_pending_offer(self):
+        parser = argparse.ArgumentParser()
+        catalog.command(parser.add_subparsers(dest="action"))
+        args = parser.parse_args(["catalog", "never", "about-me", "--project", self.scope])
+        self.assertEqual(catalog.execute(self.db, args), {"piece": "about-me", "operation": "never"})
+        self.assertNotIn(catalog.ABOUT_ME, self.eligible())
 
     def test_not_a_developer_brings_plain_words_next_even_with_git(self):
         (self.folder / ".git").mkdir()

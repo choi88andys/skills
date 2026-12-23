@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.21.1 (2026-12-23)
+
+- Deliver catalog offers to the model as well as the terminal. Allow a named decision after unrelated work, keep explicit activation consent, and honor permanent refusals even without a pending offer.
+- Skip the work-profile interview when global instructions already declare a profile or externally managed coverage. Keep developer vocabulary counts as diagnostics.
+
 ## 0.21.0 (2026-12-18)
 
 - Opt into shared learning for a local Git checkout and its linked worktrees. Share evidence, proposals, trials and the weekly report independently for each pilot. Keep files, native grants and protections local to their checkout.
