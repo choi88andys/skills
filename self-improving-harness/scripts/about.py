@@ -4,8 +4,8 @@ each agent this computer has, so every session in every folder answers for them.
 The note sits between two markers, so it can be found, replaced and never written twice. Anthropic's
 product designers wrote theirs by hand ("Create specific instructions telling Claude you're a designer
 with little coding experience", How Anthropic teams use Claude Code, p.18); nothing judged them from
-their setup, which engineers had made. So the offer goes to everyone once, and whether the person
-writes code is their answer, not a guess from Git or instruction files.
+their setup, which engineers had made. Offer an interview when no work profile is already supplied;
+whether the person writes code is still their answer, not a guess from Git or instruction files.
 """
 import os
 import re
@@ -20,6 +20,14 @@ START = "<!-- harness-trials:about-me -->"
 END = "<!-- /harness-trials:about-me -->"
 BLOCK = re.compile(re.escape(START) + r".*?" + re.escape(END) + r"\n?", re.DOTALL)
 MAX_NOTE = 2000
+# Explicit global profiles and an opt-out declaration for externally managed instructions. Do not
+# treat a long instructions file, a Git checkout, or developer vocabulary as a work profile.
+PROFILE = re.compile(
+    r"(?im)^(?:<!--\s*self-improving-harness:about-me provided\s*-->|"
+    r"#{1,6}[ \t]+(?:about me|my work|work profile|user profile|work context|내 업무|나의 업무|"
+    r"업무 소개|업무 맥락|사용자 프로필)[ \t]*#*[ \t]*\n(?:[ \t]*\n)*"
+    r"[ \t]*(?![#<\s])[^\n]+)"
+)
 
 
 def targets():
@@ -51,6 +59,12 @@ def managed(path):
         return True
     folder = path.parent.resolve()
     return any((parent / ".git").exists() for parent in (folder, *folder.parents))
+
+
+def managed_only():
+    """An automatic interview has nowhere to save when every target belongs to another manager."""
+    files = targets()
+    return bool(files) and all(managed(path) for path in files)
 
 
 def block(note):
