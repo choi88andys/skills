@@ -28,6 +28,7 @@ import notify
 import outbound
 import patterns
 import personal
+import offer_scope
 import protection
 import replay
 import provided
@@ -567,6 +568,9 @@ INSERT OR IGNORE INTO catalog_asks(project,piece,declines,until,never)
 """
 
 
+SCHEMA += offer_scope.SCHEMA
+
+
 def project(path):
     folder = Path(path).expanduser().resolve(strict=True)
     if not folder.is_dir():
@@ -622,17 +626,21 @@ def describe(db, scope):
     states = {r["piece"]: r for r in db.execute("""SELECT c.piece,c.enabled,t.state,t.choice
                   FROM catalog_choices c LEFT JOIN trials t ON t.piece=c.trial WHERE project=?""", (scope,))}
     modes = {r["piece"]: r["mode"] for r in db.execute("SELECT piece,mode FROM catalog_modes WHERE project=?", (scope,))}
-    asks = {r["piece"]: r for r in db.execute("SELECT piece,declines,until,never FROM catalog_asks WHERE project=?",
-                                              (scope,))}
-    # A piece asked once for the computer keeps its answers under the project ''.
-    asks.update({r["piece"]: r for r in db.execute(
-        "SELECT piece,declines,until,never FROM catalog_asks WHERE project=''") if r["piece"] in EVERYWHERE})
+    asks = {r["piece"]: r for r in db.execute("""SELECT piece,MAX(declines) AS declines,
+            MAX(until) AS until,MAX(never) AS never FROM catalog_asks GROUP BY piece""")}
+    future = {r[0] for r in db.execute("SELECT piece FROM catalog_future")}
+    inherited = offer_scope.inherited(db, scope)
     result = []
     for entry in ENTRIES.values():
         row = states.get(entry.id)
         enabled = bool(row and row["enabled"] and (row["choice"] == "keep" or
                        row["state"] not in ("worse", "no effect", "restored")))
         item = {**asdict(entry), "enabled": enabled, "always_loaded_tokens": 0, "name_ko": texts.NAMES_KO.get(entry.id)}
+        if entry.id in inherited:
+            item["enabled"] = True
+            item["inherited"] = True
+        if entry.id in future:
+            item["auto"] = True
         if entry.id in asks:
             # How the person answered its offers: never again, or the "later"s so far and when it comes back.
             ask = asks[entry.id]
@@ -681,6 +689,7 @@ def configure(db, scope, piece, enabled):
     entry = ENTRIES[piece]
     if not db.in_transaction:
         db.execute("BEGIN IMMEDIATE")
+    db.execute("UPDATE catalog_offers SET session=NULL WHERE piece=? AND session IS NOT NULL", (piece,))
     old = db.execute("SELECT enabled,trial FROM catalog_choices WHERE project=? AND piece=?",
                      (scope, piece)).fetchone()
     if old and bool(old["enabled"]) == enabled:
@@ -700,6 +709,7 @@ def configure(db, scope, piece, enabled):
         db.execute("UPDATE trials SET state='restored',choice='remove',announced=1 WHERE piece=?", (trial,))
     db.execute("INSERT OR REPLACE INTO catalog_choices VALUES(?,?,?,?)", (scope, piece, enabled, trial))
     if not enabled:
+        db.execute("DELETE FROM catalog_groups WHERE project=? AND piece=?", (scope, piece))
         # Consent to block was given for the records seen then; a later enable starts in observe.
         db.execute("DELETE FROM catalog_modes WHERE project=? AND piece=?", (scope, piece))
     record(db, scope, piece, "enabled" if enabled else "disabled")
@@ -826,8 +836,9 @@ def offer(db, scope, session, agent="claude"):
     if not db.execute("SELECT 1 FROM metadata WHERE key='welcomed'").fetchone():
         db.execute("INSERT INTO metadata VALUES('welcomed', ?)", (time.time(),))
         greeting = texts.welcome(lang, agent)
+    automatic = _apply_defaults(db, scope, agent, time.time())
     scopes = worktrees.resolve(db, scope)
-    lines = (greeting, folder_line(db, scope, lang, agent), pdf_line(db, scope, lang),
+    lines = (greeting, automatic, folder_line(db, scope, lang, agent), pdf_line(db, scope, lang),
              quietly(weekly.notice, db, scopes.tasks, lang))
     proposal = _offer(db, scope, session, lang, agent, scopes)
     text = "\n\n".join(filter(None, (*lines, proposal)))
@@ -962,7 +973,7 @@ def work_profile_supplied():
                                   for agent in ("claude", "codex") for text in instruction_texts(None, agent))
 
 
-def eligible(db, scope, matches, agent):
+def eligible(db, scope, matches, agent, *, applying=False):
     """Pieces that may be offered, most evident first: one whose signal was counted comes before one
     offered for a fact about the folder. Never a piece chosen here, one the person asked never to be
     offered again, one still waiting after a "later", or one another session is showing now. An offer
@@ -971,32 +982,31 @@ def eligible(db, scope, matches, agent):
     stale = db.execute("SELECT project,piece FROM catalog_offers WHERE session IS NOT NULL AND offered<?",
                        (now - LATER[0],)).fetchall()
     for row in stale:
-        if row["project"] == scope or row["piece"] in EVERYWHERE:
-            put_off(db, asked(row["project"], row["piece"]), row["piece"])
-            db.execute("UPDATE catalog_offers SET session=NULL WHERE project=? AND piece=?",
-                       (row["project"], row["piece"]))
-    chosen = {r[0] for r in db.execute("""SELECT piece FROM catalog_choices WHERE project=?
-                  UNION SELECT piece FROM catalog_offers WHERE project=? AND session IS NOT NULL""", (scope, scope))}
-    # Computer-wide choices and pending offers also hold across folders.
-    chosen |= EVERYWHERE.intersection(r[0] for r in db.execute("SELECT DISTINCT piece FROM catalog_choices WHERE enabled=1"))
-    chosen |= EVERYWHERE.intersection(r[0] for r in db.execute("SELECT DISTINCT piece FROM catalog_offers WHERE session IS NOT NULL"))
+        put_off(db, asked(row["project"], row["piece"]), row["piece"])
+        db.execute("UPDATE catalog_offers SET session=NULL WHERE project=? AND piece=?",
+                   (row["project"], row["piece"]))
+    if applying:
+        # An explicit selection may extend an earlier yes, never override a local exception.
+        chosen = {r[0] for r in db.execute("SELECT piece FROM catalog_choices WHERE project=?", (scope,))}
+        chosen.update(offer_scope.inherited(db, scope))
+    else:
+        chosen = offer_scope.shared_answers(db)
     if on_anywhere(db, AUTONOMY):
         chosen.update(guards(scope))
     chosen.update(provided.pieces(scope, agent))
-    held = {r[0] for r in db.execute("SELECT piece FROM catalog_asks WHERE project=? AND (never=1 OR until>?)",
-                                      (scope, now))}
-    held |= EVERYWHERE.intersection(r[0] for r in db.execute(
-        "SELECT piece FROM catalog_asks WHERE project='' AND (never=1 OR until>?)", (now,)))
+    held = {r[0] for r in db.execute(
+        "SELECT piece FROM catalog_asks WHERE never=1 OR until>?", (now,))}
     skip = CLAUDE_ONLY if agent == "codex" else ()
     first = db.execute("SELECT value FROM metadata WHERE key=?", ("setup:" + scope,)).fetchone()
     setup = not first or now < first[0] + SETUP_WINDOW
-    postponed = {row[0] for row in db.execute("SELECT piece FROM catalog_asks WHERE project=?", (scope,))}
+    postponed = {row[0] for row in db.execute("SELECT piece FROM catalog_asks")}
     trial_running = db.execute("""SELECT 1 FROM catalog_choices c JOIN trials t ON c.trial=t.piece
         WHERE c.project=? AND c.enabled=1 AND t.state='running' AND t.choice IS NULL""", (scope,)).fetchone()
     found = []
     for order, entry in enumerate(ENTRIES.values()):
-        if entry.id in chosen or entry.id in held or entry.id in skip or not matches.intersection((entry.detector,
-                                                                                                    *entry.also)):
+        if entry.id in chosen or entry.id in held or entry.id in skip:
+            continue
+        if not matches.intersection((entry.detector, *entry.also)):
             continue
         if entry.id in NEEDS_GIT and "git" not in matches:
             continue
@@ -1048,6 +1058,78 @@ def evidence(db, scope, entry, lang, matches=None):
     return " ".join(filter(None, (seen, texts.reason(entry.id, lang))))
 
 
+def _qualifies(db, scope, entry, agent):
+    """Use the same thresholds, conflicts and agent-specific exclusions at display and delivery."""
+    return entry in eligible(db, scope, signals(db, scope), agent, applying=True)
+
+
+def _recommend(db, scope, entry, agent, lang, now):
+    """Suggest at most one checkout per local repository. Only the printed list can be accepted."""
+    options, labels, seen = [], [], set()
+    for folder in [scope] + [row[0] for row in offer_scope.recent(db, entry, now)]:
+        root = offer_scope.repository(folder)
+        if not root or root[0] in seen:
+            continue
+        if folder != scope and not _qualifies(db, folder, entry, agent):
+            continue
+        label = offer_scope.project_label(root[0])
+        if not label or any(label == old for old, _ in labels):
+            continue
+        seen.add(root[0])
+        options.append([folder, root])
+        labels.append((label, evidence(db, folder, entry, lang)))
+        if len(options) > offer_scope.MAX_OTHERS:
+            break
+    return options, labels
+
+
+def _accept_projects(db, scope, entry, agent, projects, selection, lang):
+    indexes, future = selection
+    # Recheck the actual list from this session. Never substitute a new project at the same number.
+    selected = [projects[i] for i in indexes]
+    if any(offer_scope.repository(folder) != root or not _qualifies(db, folder, entry, agent)
+           or (folder != scope and not offer_scope.fresh(db, folder, entry, time.time()))
+           for folder, root in selected):
+        message = ("추천 조건이 달라졌어요. 설정을 다시 확인해 주세요." if lang == "ko" else
+                   "The selection changed. Check the project list again before enabling.")
+        return _acknowledged(message, message)
+    for folder, root in selected:
+        configure(db, folder, entry.id, True)
+        offer_scope.register(db, folder, entry.id, root)
+    if future:
+        db.execute("INSERT OR REPLACE INTO catalog_future VALUES(?,?)", (entry.id, time.time()))
+    labels = [offer_scope.project_label(root[0]) for _, root in selected]
+    name = texts.name(entry.id, lang)
+    if indexes == [0] and not future:
+        message = texts.enabled([entry.id], lang)
+    else:
+        message = f"{name} — {texts.applied_projects(labels, future, lang)}"
+    return _acknowledged(message, "and turned on: " + name + ". " + message)
+
+
+
+def _apply_defaults(db, scope, agent, now):
+    """Enroll only on a visit with fresh evidence, after explicit consent for future repositories."""
+    defaults = db.execute("SELECT piece FROM catalog_future ORDER BY since").fetchall()
+    if not defaults:
+        return
+    root = offer_scope.repository(scope)
+    if not root:
+        return
+    activated = []
+    lang = texts.language(db)
+    for piece, in defaults:
+        entry = ENTRIES.get(piece)
+        if not entry or not offer_scope.shareable(entry) or not offer_scope.fresh(db, scope, entry, now):
+            continue
+        if _qualifies(db, scope, entry, agent):
+            configure(db, scope, piece, True)
+            offer_scope.register(db, scope, piece, root)
+            activated.append(texts.name(piece, lang))
+    if activated:
+        return texts.auto_notice(activated, lang)
+
+
 def _offer(db, scope, session, lang, agent, scopes):
     verdict = (personal.notice(db, scopes.labels, lang, texts.VERDICTS, False)
                or personal.notice(db, scopes.tasks, lang, texts.VERDICTS, True)
@@ -1080,14 +1162,20 @@ def _offer(db, scope, session, lang, agent, scopes):
 def _make_offer(db, scope, session, lang, entry, matches, agent="claude"):
     """Bind an offer for `entry` to this session, so its next prompt answers it, and word it."""
     now = time.time()
-    row = db.execute("SELECT declines FROM catalog_asks WHERE project=? AND piece=?",
-                     (asked(scope, entry.id), entry.id)).fetchone()
+    row = db.execute("SELECT MAX(declines) FROM catalog_asks WHERE piece=?", (entry.id,)).fetchone()
     db.execute("INSERT OR REPLACE INTO catalog_offers VALUES(?,?,?,?)", (scope, entry.id, now, session))
     db.execute("INSERT INTO catalog_offer_log VALUES(?)", (now,))
-    step = min(row[0] if row else 0, len(LATER) - 1)
+    step = min(row[0] or 0, len(LATER) - 1)
     shown = texts.shown_language(entry.id, lang)
-    return texts.offer(entry, shown, entry.trial, evidence(db, scope, entry, shown, matches),
-                       step, Path(scope).name, agent)
+    message = texts.offer(entry, shown, entry.trial, evidence(db, scope, entry, shown, matches),
+                          step, offer_scope.project_label(scope), agent)
+    if not offer_scope.shareable(entry) or not offer_scope.repository(scope):
+        return message
+    projects, labels = _recommend(db, scope, entry, agent, shown, now)
+    if not projects or projects[0][0] != scope:
+        return message
+    offer_scope.remember(db, scope, entry, session, now, projects, agent)
+    return message + "\n" + texts.project_options(labels, shown)
 
 
 def follow_up(db, scope, session, piece, agent="claude"):
@@ -1146,6 +1234,10 @@ def answer(db, scope, session, prompt):
         kind = None
     named = texts.named_reply_kind(prompt, pieces[0]) if len(pieces) == 1 else None
     kind = named or kind
+    agent, projects = offer_scope.menu(db, scope, rows[0], session) if len(rows) == 1 else (None, [])
+    selected = offer_scope.selection(prompt, len(projects)) if projects and not interrupted else None
+    if selected:
+        kind = "yes"
     if not kind and all(time.time() - r["offered"] < LATER[0] for r in rows):
         if not interrupted:
             workflows.put(db, scope, session, "interrupted-offer", offer)
@@ -1154,6 +1246,8 @@ def answer(db, scope, session, prompt):
     if kind == "yes" and any(time.time() - r["offered"] >= LATER[0] for r in rows):
         kind = None
     if kind == "yes":
+        if projects:
+            return _accept_projects(db, scope, ENTRIES[pieces[0]], agent, projects, selected or ([0], False), lang)
         if pieces == ["test-outcomes"]:
             return {"systemMessage": texts.choose_test(lang)}
         turned = [p for p in pieces if p != "test-outcomes"]
@@ -1179,19 +1273,18 @@ def answer(db, scope, session, prompt):
 
 
 def never_offer(db, scope, piece):
-    """Honor a permanent refusal for the piece's folder or computer-wide scope."""
+    """Stop this piece’s offers across folders while preserving current delivery."""
     owner = asked(scope, piece)
+    offer_scope.clear_pending(db, piece)
     db.execute("""INSERT INTO catalog_asks(project,piece,never) VALUES(?,?,1)
                   ON CONFLICT(project,piece) DO UPDATE SET never=1""", (owner, piece))
-    db.execute("UPDATE catalog_offers SET session=NULL WHERE piece=? AND (project=? OR ?='')",
-               (piece, owner, owner))
 
 
 def put_off(db, project, piece):
     """Record one more "later" for an offer and return the step of LATER it now waits. A proposal to
     test one of the user's own hooks is kept under the project ''."""
-    row = db.execute("SELECT declines FROM catalog_asks WHERE project=? AND piece=?", (project, piece)).fetchone()
-    declines = (row[0] if row else 0) + 1
+    row = db.execute("SELECT MAX(declines) FROM catalog_asks WHERE piece=?", (piece,)).fetchone()
+    declines = (row[0] or 0) + 1
     step = min(declines, len(LATER)) - 1
     db.execute("""INSERT INTO catalog_asks(project,piece,declines,until) VALUES(?,?,?,?)
                   ON CONFLICT(project,piece) DO UPDATE SET declines=excluded.declines, until=excluded.until""",
@@ -1214,6 +1307,11 @@ def _acknowledged(message, what, then=()):
 def assigned(db, scope, entry, session):
     row = db.execute("SELECT trial FROM catalog_choices WHERE project=? AND piece=? AND enabled=1",
                      (scope, entry.id)).fetchone()
+    if not row and offer_scope.shareable(entry):
+        owner = offer_scope.inherited(db, scope).get(entry.id)
+        if owner:
+            row = db.execute("SELECT trial FROM catalog_choices WHERE project=? AND piece=? AND enabled=1",
+                             (owner, entry.id)).fetchone()
     if not row and entry.everywhere:   # on for the computer, from whichever folder it was turned on in
         row = db.execute("SELECT trial FROM catalog_choices WHERE piece=? AND enabled=1 LIMIT 1", (entry.id,)).fetchone()
     if not row:
@@ -1857,6 +1955,7 @@ def dispatch(db, event, skip=(), agent="claude"):
     # A piece asked once for the computer is on in every folder once it is on in one.
     enabled |= EVERYWHERE.intersection(r[0] for r in db.execute(
         "SELECT DISTINCT piece FROM catalog_choices WHERE enabled=1"))
+    enabled.update(offer_scope.inherited(db, scope))
     if AUTONOMY in enabled:
         enabled |= guards(scope)
     active = [p for p in sorted(enabled) if p in ENTRIES and p not in skip]
@@ -2073,6 +2172,7 @@ def command(parser):
     cat.add_argument("piece", nargs="?", choices=ENTRIES)
     cat.add_argument("--project", default=".")
     cat.add_argument("--consent", action="store_true")
+    cat.add_argument("--everywhere", action="store_true", help="disable this piece and stop its offers on this computer")
     cat.add_argument("--file", type=Path)
     cat.add_argument("--before", type=Path)
     cat.add_argument("--after", type=Path)
@@ -2111,6 +2211,17 @@ def save_about_me(db, scope, args):
 
 def execute(db, args):
     scope = scope_for(db, args.project)
+    if getattr(args, "everywhere", False):
+        if args.operation != "disable" or not args.piece or args.piece in EVERYWHERE:
+            raise ValueError("Use --everywhere with disable and a project piece")
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
+        never_offer(db, "", args.piece)
+        for row in db.execute("SELECT project FROM catalog_choices WHERE piece=? AND enabled=1",
+                              (args.piece,)).fetchall():
+            configure(db, row[0], args.piece, False)
+        db.execute("DELETE FROM catalog_groups WHERE piece=?", (args.piece,))
+        return {"piece": args.piece, "operation": "disable", "everywhere": True}
     if args.operation == "list":
         return describe(db, scope)
     if args.operation == "about-me":

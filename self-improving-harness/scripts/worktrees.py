@@ -46,27 +46,39 @@ def identity(dotgit):
     return info.st_dev, info.st_ino
 
 
-def resolve(db, root):
-    """Require Git's reciprocal registration. Separate clones, submodules and stale links stay local."""
-    local = Scopes(root, root)
+def primary(root):
+    """Group linked checkouts only after verifying both Git pointers, without invoking Git."""
     marker = Path(root) / ".git"
     try:
         if not marker.is_file() or marker.is_symlink():
-            return local
+            return root
         admin = pointer(marker, "gitdir: ")
         common = admin.parent.parent
         if admin.parent.name != "worktrees" or common.name != ".git":
-            return local
+            return root
         owner = str(common.parent)
+        if admin.resolve(strict=True) != admin or pointer(admin / "commondir") != common:
+            return root
+        if pointer(admin / "gitdir") != marker:
+            return root
+        identity(common)
+    except (ValueError, OSError, RuntimeError):
+        return root
+    return owner
+
+
+def resolve(db, root):
+    """Require Git's reciprocal registration. Separate clones, submodules and stale links stay local."""
+    local = Scopes(root, root)
+    owner = primary(root)
+    if owner == root:
+        return local
+    try:
+        key = identity(Path(owner) / ".git")
         shares = dict((r[0], (r[1], r[2])) for r in db.execute(
             """SELECT pilot,device,inode FROM learning_shares WHERE project=? AND pilot NOT IN
                (SELECT pilot FROM learning_exclusions WHERE project=? AND checkout=?)""", (owner, owner, root)))
-        if not shares or admin.resolve(strict=True) != admin or pointer(admin / "commondir") != common:
-            return local
-        if pointer(admin / "gitdir") != marker:
-            return local
-        key = identity(common)
-    except (ValueError, OSError, RuntimeError):
+    except (ValueError, OSError):
         return local
     # An earlier checkout-specific enrollment always wins. Do not silently pool its history.
     labels = shares.get("improve") == key and not db.execute(
