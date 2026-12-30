@@ -519,3 +519,34 @@ def verdict(piece, state, count, lang):
         return f"'{name(piece, lang)}': {VERDICTS['ko'][state]}. 결과는 /self-improving-harness:review에서 볼 수 있어요."
     single = f"{piece}: {VERDICTS['en'][state]}" if count == 1 else f"{count} trials finished"
     return single + ". View results with /self-improving-harness:review."
+
+
+def project_options(rows, lang):
+    """The person can pick a subset by number without typing folder names or granting future access."""
+    ko = lang == "ko"
+    lines = []
+    if len(rows) > 1:
+        lines.append("함께 켜기 좋은 저장소예요." if ko else "Recommended repositories")
+        lines.extend(f"{i}. {label} ({why})" for i, (label, why) in enumerate(rows, 1))
+        lines.append("‘추천 전체’로 목록 전체에 켜거나 ‘선택 1,2’처럼 번호를 골라 주세요." if ko else
+                     "Reply recommended for the whole list or select 1,2 to choose numbers.")
+    lines.append("‘여기만’이나 ‘네’는 이 저장소에만 켜요. 다른 저장소에서는 다시 묻지 않아요." if ko else
+                 "Here only or yes enables just this repository. This offer stops across projects.")
+    lines.append("‘자동 적용’은 목록 전체와 앞으로 조건이 맞는 Git 저장소에도 켜요." if ko else
+                 "Reply auto apply for the list and future eligible Git repositories on this computer.")
+    return "\n".join(lines)
+
+
+def applied_projects(labels, future, lang):
+    if lang == "ko":
+        return "적용한 저장소는 " + ", ".join(labels) + "입니다." + (
+            " 앞으로 조건이 맞는 저장소에도 자동으로 켜요." if future else "")
+    return "Enabled in " + ", ".join(labels) + "." + (
+        " Future eligible repositories will be included automatically." if future else "")
+
+
+def auto_notice(features, lang):
+    names = ", ".join(features)
+    if lang == "ko":
+        return f"자동 적용 설정에 따라 이 저장소에도 켰어요. {names}"
+    return f"Your automatic choice enabled these features here. {names}"
