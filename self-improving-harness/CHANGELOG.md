@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.22.0 (2026-12-30)
+
+- Remember catalog answers across projects on this computer, including prior answers. Offer a numbered selection of recently eligible Git repositories, current repository only, or explicit automatic application on future visits. Group verified linked worktrees and respect local overrides.
+- Add `catalog disable ID --everywhere` to stop a project feature and its offers on this computer.
+
 ## 0.21.1 (2026-12-23)
 
 - Deliver catalog offers to the model as well as the terminal. Allow a named decision after unrelated work, keep explicit activation consent, and honor permanent refusals even without a pending offer.
